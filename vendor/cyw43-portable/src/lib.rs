@@ -1,4 +1,4 @@
-// Modified for product packaging: external README documentation attribute omitted.
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 #![no_std]
 #![no_main]
 #![allow(async_fn_in_trait)]
@@ -35,7 +35,8 @@ use events::Events;
 use ioctl::IoctlState;
 
 pub use crate::control::{
-    AddMulticastAddressError, ApAuth, Control, JoinAuth, JoinError, JoinOptions, ScanOptions, ScanType, Scanner,
+    AddMulticastAddressError, ApAuth, Control, JoinAuth, JoinError, JoinOptions, ScanOptions,
+    ScanType, Scanner,
 };
 pub use crate::runner::Runner;
 pub use crate::sdio::SdioBus;
@@ -438,12 +439,19 @@ pub async fn new<'a, PWR, SPI>(
     spi: SPI,
     firmware: &Aligned<A4, [u8]>,
     nvram: &Aligned<A4, [u8]>,
-) -> (NetDriver<'a>, Control<'a>, Runner<'a, SpiBus<PWR, SPI>, Cyw43439>)
+) -> (
+    NetDriver<'a>,
+    Control<'a>,
+    Runner<'a, SpiBus<PWR, SPI>, Cyw43439>,
+)
 where
     PWR: OutputPin,
     SPI: SpiBusCyw43,
 {
-    let (ch_runner, device) = ch::new(&mut state.net.ch, ch::driver::HardwareAddress::Ethernet([0; 6]));
+    let (ch_runner, device) = ch::new(
+        &mut state.net.ch,
+        ch::driver::HardwareAddress::Ethernet([0; 6]),
+    );
     let state_ch = ch_runner.state_runner();
 
     let mut runner = Runner::new(
@@ -478,11 +486,17 @@ pub async fn new_sdio<'a, SDIO>(
     sdio: SDIO,
     firmware: &Aligned<A4, [u8]>,
     nvram: &Aligned<A4, [u8]>,
-) -> (NetDriver<'a>, Control<'a>, Runner<'a, SdioBus<SDIO>, Cyw43439>)
+) -> (
+    NetDriver<'a>,
+    Control<'a>,
+    Runner<'a, SdioBus<SDIO>, Cyw43439>,
+)
 where
     SDIO: ::sdio::MmcBus,
 {
-    new_43439_sdio(state, sdio, firmware, nvram, 50_000_000).await.unwrap()
+    new_43439_sdio(state, sdio, firmware, nvram, 50_000_000)
+        .await
+        .unwrap()
 }
 
 /// Create a new instance of the CYW43 driver.
@@ -495,11 +509,18 @@ pub async fn new_43439_sdio<'a, SDIO>(
     firmware: &Aligned<A4, [u8]>,
     nvram: &Aligned<A4, [u8]>,
     freq: u32,
-) -> Result<(NetDriver<'a>, Control<'a>, Runner<'a, SdioBus<SDIO>, Cyw43439>)>
+) -> Result<(
+    NetDriver<'a>,
+    Control<'a>,
+    Runner<'a, SdioBus<SDIO>, Cyw43439>,
+)>
 where
     SDIO: ::sdio::MmcBus,
 {
-    let (ch_runner, device) = ch::new(&mut state.net.ch, ch::driver::HardwareAddress::Ethernet([0; 6]));
+    let (ch_runner, device) = ch::new(
+        &mut state.net.ch,
+        ch::driver::HardwareAddress::Ethernet([0; 6]),
+    );
     let state_ch = ch_runner.state_runner();
 
     let mut runner = Runner::new(
@@ -531,11 +552,18 @@ pub async fn new_4373_sdio<'a, SDIO>(
     firmware: &Aligned<A4, [u8]>,
     nvram: &Aligned<A4, [u8]>,
     freq: u32,
-) -> Result<(NetDriver<'a>, Control<'a>, Runner<'a, SdioBus<SDIO>, Cyw4373>)>
+) -> Result<(
+    NetDriver<'a>,
+    Control<'a>,
+    Runner<'a, SdioBus<SDIO>, Cyw4373>,
+)>
 where
     SDIO: ::sdio::MmcBus,
 {
-    let (ch_runner, device) = ch::new(&mut state.net.ch, ch::driver::HardwareAddress::Ethernet([0; 6]));
+    let (ch_runner, device) = ch::new(
+        &mut state.net.ch,
+        ch::driver::HardwareAddress::Ethernet([0; 6]),
+    );
     let state_ch = ch_runner.state_runner();
 
     let mut runner = Runner::new(
@@ -582,7 +610,10 @@ where
     PWR: OutputPin,
     SPI: SpiBusCyw43,
 {
-    let (ch_runner, device) = ch::new(&mut state.net.ch, ch::driver::HardwareAddress::Ethernet([0; 6]));
+    let (ch_runner, device) = ch::new(
+        &mut state.net.ch,
+        ch::driver::HardwareAddress::Ethernet([0; 6]),
+    );
     let state_ch = ch_runner.state_runner();
 
     let (bt_runner, bt_driver) = bluetooth::new(&mut state.bt);
@@ -616,7 +647,8 @@ where
 macro_rules! aligned_bytes {
     ($path:expr) => {{
         {
-            static BYTES: &::cyw43::Aligned<cyw43::A4, [u8]> = &::cyw43::Aligned(*include_bytes!($path));
+            static BYTES: &::cyw43::Aligned<cyw43::A4, [u8]> =
+                &::cyw43::Aligned(*include_bytes!($path));
 
             BYTES
         }

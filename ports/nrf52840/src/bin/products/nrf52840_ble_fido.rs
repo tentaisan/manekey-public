@@ -1,14 +1,99 @@
+
+
+
+
+
+
+
 #![no_std]
 #![no_main]
 
+
+#[cfg(any(
+    feature = "nrf-3ap-ble-type-probe",
+    feature = "nrf-3ap-mpu-core",
+    feature = "nrf-3ap-task-experimental",
+    feature = "nrf-3ap-direct-trial"
+))]
+#[global_allocator]
+static PROBE_ALLOCATOR: embedded_alloc::LlffHeap = embedded_alloc::LlffHeap::empty();
+#[cfg(any(
+    feature = "nrf-3ap-mpu-core",
+    feature = "nrf-3ap-task-experimental",
+    feature = "nrf-3ap-direct-trial"
+))]
+#[repr(align(8))]
+struct PrivateHeapBudget {
+    #[cfg(all(feature = "nrf-3ap-mpu-core", not(feature = "nrf-3ap-mpu-ecc-trial")))]
+    _bytes: [u8; 32 * 1024],
+    #[cfg(feature = "nrf-3ap-mpu-ecc-trial")]
+    _bytes: [u8; 24 * 1024],
+    #[cfg(all(feature = "nrf-3ap-task-experimental", not(feature = "nrf-3ap-mpu-core")))]
+    _bytes: [u8; 24 * 1024],
+    #[cfg(feature = "nrf-3ap-direct-trial")]
+    _bytes: [u8; 24 * 1024],
+}
+#[cfg(any(
+    feature = "nrf-3ap-mpu-core",
+    feature = "nrf-3ap-task-experimental",
+    feature = "nrf-3ap-direct-trial"
+))]
+#[unsafe(no_mangle)]
+static mut MANEKEY_NRF_PRIVATE_HEAP_BUDGET: PrivateHeapBudget = PrivateHeapBudget {
+    #[cfg(all(feature = "nrf-3ap-mpu-core", not(feature = "nrf-3ap-mpu-ecc-trial")))]
+    _bytes: [0; 32 * 1024],
+    #[cfg(feature = "nrf-3ap-mpu-ecc-trial")]
+    _bytes: [0; 24 * 1024],
+    #[cfg(all(feature = "nrf-3ap-task-experimental", not(feature = "nrf-3ap-mpu-core")))]
+    _bytes: [0; 24 * 1024],
+    #[cfg(feature = "nrf-3ap-direct-trial")]
+    _bytes: [0; 24 * 1024],
+};
+#[cfg(all(any(
+    feature = "nrf-3ap-ble-type-probe",
+    feature = "nrf-object-media-experimental"
+), not(any(feature = "nrf-3ap-hardware-trial", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial"))))]
+#[unsafe(no_mangle)]
+pub static MANEKEY_NRF52840_LINK_ONLY: u32 = 0x4d4b4c4f;
+#[cfg(all(not(feature = "nrf-3ap-product"), any(feature = "nrf-3ap-hardware-trial", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial")))]
+#[unsafe(no_mangle)]
+pub static MANEKEY_NRF52840_TRIAL_ONLY: u32 = 0x4d4b5452;
+#[cfg(feature = "nrf-3ap-rsa-link-probe")]
+#[unsafe(no_mangle)]
+pub static MANEKEY_NRF52840_RSA_LINK_ONLY: u32 = 0x4d4b4c4f;
+
 #[cfg(feature = "nrf-usb-full-ram")]
 compile_error!("nrf-usb-full-ram is USB-only and cannot be used with the S140 BLE product");
-#[cfg(not(any(any(), feature = "nrf-ble-mpu-product")))]
+#[cfg(all(feature = "nrf-3ap-product", not(any(feature = "nrf-3ap-task-product", feature = "nrf-3ap-direct-product", feature = "nrf-3ap-mpu-product", feature = "nrf-3ap-setup-product"))))]
+compile_error!("3AP product requires an explicit boundary or setup preset");
+#[cfg(all(feature = "nrf-3ap-product", any(feature = "up-always-present", any()                            , feature = "nrf-3ap-rsa-link-probe", any()                                    , any()                            , any()                         , any()                                  , feature = "experimental-p256-accelerator", feature = "nrf-cryptocell-rsa-probe")))]
+compile_error!("3AP product cannot include automatic UP, diagnostics, migration or crypto probes");
+#[cfg(all(feature = "nrf-3ap-setup-experimental", feature = "nrf-3ap-product", not(feature = "nrf-3ap-setup-product")))]
+compile_error!("setup is only permitted in the explicit setup product");
+#[cfg(all(feature = "nrf-3ap-setup-product", any(feature = "nrf-3ap-task-product", feature = "nrf-3ap-direct-product", feature = "nrf-3ap-mpu-product")))]
+compile_error!("setup and normal 3AP products cannot be combined");
+#[cfg(all(feature = "nrf-3ap-task-experimental", feature = "nrf-ble-mpu-product"))]
+compile_error!("ordinary 3AP Task and MPU owner cannot be combined");
+#[cfg(all(feature = "nrf-3ap-direct-trial", any(feature = "nrf-dual-task", feature = "nrf-ble-mpu-product")))]
+compile_error!("3AP Direct trial cannot combine Task or MPU boundaries");
+#[cfg(all(feature = "nrf-3ap-hardware-trial", feature = "nrf-3ap-mpu-core"))]
+compile_error!("hardware trial must not include a link-only MPU layout probe");
+#[cfg(all(feature = "nrf-3ap-mpu-ecc-trial", feature = "experimental-ml-dsa-fips204"))]
+compile_error!("3AP MPU with ML-DSA exceeds the qualified workspace and RAM budget");
+#[cfg(all(feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-mpu-layout-probe"))]
+compile_error!("3AP MPU ECC trial cannot include the RSA link-only layout probe");
+#[cfg(not(any(any()                        , feature = "nrf-ble-mpu-product")))]
 use core::arch::global_asm;
 use core::cell::RefCell;
 
-#[cfg(all(feature = "nrf-ble-mpu-product", any(any(), feature = "nrf-dual-task")))]
+#[cfg(all(
+    feature = "nrf-ble-mpu-product",
+    any(any()                        , feature = "nrf-dual-task")
+))]
 compile_error!("MPU BLE product owns its copied worker; do not combine probe/ordinary dual-task");
+
+
+
 
 use cortex_m_rt::entry;
 use defmt_rtt as _;
@@ -41,6 +126,7 @@ use nrf52840::presence::{
     selected_user_presence,
 };
 
+
 use nrf52840::storage::selected_softdevice_storage;
 use nrf52840_pac::{FICR, NVMC, Peripherals, RTC1};
 use static_cell::StaticCell;
@@ -52,13 +138,20 @@ use nrf52840_ble_security::*;
 mod nrf52840_ble_runtime;
 use nrf52840_ble_runtime::*;
 
+
+
 #[cfg(all(feature = "nrf-multi-transport", not(feature = "nrf-ble-mpu-product")))]
 mod nrf52840_ble_multi;
 #[cfg(feature = "nrf-ble-mpu-product")]
 #[path = "nrf52840_ble_mpu_runtime.rs"]
 mod nrf52840_ble_multi;
 mod nrf52840_ble_poll_tick;
-#[cfg(all(feature = "nrf-multi-transport", not(feature = "nrf-ble-mpu-product")))]
+#[cfg(all(
+    feature = "nrf-multi-transport",
+    not(feature = "nrf-ble-mpu-product"),
+    not(feature = "nrf-dual-task"),
+    not(feature = "nrf-3ap-direct-trial")
+))]
 use nrf52840_ble_multi::SharedBackend;
 #[cfg(feature = "nrf-multi-transport")]
 use nrf52840_ble_multi::{SharedArbiter, SharedBleFrontend, usb_fido_task};
@@ -80,7 +173,14 @@ type NotifySink = BleFidoFragmentQueue<SINK_FRAGMENTS, BLE_PACKET_LEN>;
 #[cfg(all(feature = "nrf-dual-task", not(feature = "nrf-multi-transport")))]
 const DUAL_TASK_GATT_DRAIN_PASSES: usize = 4;
 
+
 type SelectedDispatcher = NrfSoftdeviceDispatcher<SelectedUserPresence, TextPresenceObserver>;
+#[cfg(all(feature = "nrf-dual-task", feature = "nrf-multi-transport", not(feature = "nrf-3ap-task-experimental")))]
+type SelectedLocalWorker = NrfLocalTrustedWorker<SelectedDispatcher>;
+#[cfg(feature = "nrf-3ap-task-experimental")]
+type SelectedLocalWorker = NrfLocalTrustedWorker<
+    manekey::boundary::mailbox::BorrowedMailboxService<'static, SelectedDispatcher>,
+>;
 #[cfg(all(not(feature = "nrf-dual-task"), not(feature = "nrf-multi-transport")))]
 type NrfBleBackend = SelectedDispatcher;
 #[cfg(all(feature = "nrf-dual-task", not(feature = "nrf-multi-transport")))]
@@ -90,7 +190,11 @@ type NrfBleFido = BleFidoFrontend<NrfBleBackend>;
 #[cfg(feature = "nrf-multi-transport")]
 type NrfBleFido = SharedBleFrontend;
 
-#[cfg(not(any(any(), feature = "nrf-ble-mpu-product")))]
+
+
+
+
+#[cfg(not(any(any()                        , feature = "nrf-ble-mpu-product")))]
 global_asm!(
     r#"
     .section .text.SVCall
@@ -183,9 +287,28 @@ struct FidoService {
 }
 
 #[entry]
-/// Initialize static product state once with the matching S140 image and reserved Flash/RAM layout.
-/// Exclude independent owners of SoftDevice peripherals, vectors and interrupts.
+
+
 fn main() -> ! {
+    #[cfg(all(any(
+        feature = "nrf-3ap-ble-type-probe",
+        feature = "nrf-object-media-experimental"
+    ), not(any(feature = "nrf-3ap-hardware-trial", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial"))))]
+    core::hint::black_box(&MANEKEY_NRF52840_LINK_ONLY);
+    #[cfg(all(not(feature = "nrf-3ap-product"), any(feature = "nrf-3ap-hardware-trial", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial")))]
+    core::hint::black_box(&MANEKEY_NRF52840_TRIAL_ONLY);
+    #[cfg(feature = "nrf-3ap-rsa-link-probe")]
+    core::hint::black_box(&MANEKEY_NRF52840_RSA_LINK_ONLY);
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    core::hint::black_box(core::ptr::addr_of_mut!(MANEKEY_NRF_PRIVATE_HEAP_BUDGET));
+    #[cfg(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial"))]
+    unsafe {
+
+        PROBE_ALLOCATOR.init(
+            core::ptr::addr_of_mut!(MANEKEY_NRF_PRIVATE_HEAP_BUDGET) as usize,
+            core::mem::size_of::<PrivateHeapBudget>(),
+        );
+    }
     let runtime = initialize();
     let sd = runtime.sd;
     let server = runtime.server;
@@ -196,13 +319,19 @@ fn main() -> ! {
     let arbiter = runtime.arbiter;
     #[cfg(feature = "nrf-dual-task")]
     let worker = runtime.worker;
+    #[cfg(feature = "nrf-3ap-task-experimental")]
+    let ap_worker = runtime.ap_worker;
     let executor = EXECUTOR.init(Executor::new());
     executor.run(|spawner| {
         spawner.spawn(softdevice_task(sd).unwrap());
         #[cfg(all(feature = "nrf-dual-task", feature = "nrf-multi-transport"))]
         spawner.spawn(trusted_worker_task(worker).unwrap());
-        #[cfg(feature = "nrf-multi-transport")]
+        #[cfg(feature = "nrf-3ap-task-experimental")]
+        spawner.spawn(nrf52840_ble_multi::ap_task(ap_worker, arbiter).unwrap());
+        #[cfg(all(feature = "nrf-multi-transport", not(feature = "nrf-3ap-direct-trial")))]
         spawner.spawn(usb_fido_task(usbd, arbiter).unwrap());
+        #[cfg(feature = "nrf-3ap-direct-trial")]
+        spawner.spawn(usb_fido_task(usbd, arbiter, sd).unwrap());
         spawner.spawn(
             advertise_task(
                 sd,
@@ -223,8 +352,12 @@ struct Runtime {
     usbd: nrf52840_pac::USBD,
     #[cfg(feature = "nrf-multi-transport")]
     arbiter: &'static SharedArbiter,
-    #[cfg(feature = "nrf-dual-task")]
+    #[cfg(all(feature = "nrf-dual-task", feature = "nrf-multi-transport"))]
+    worker: &'static mut SelectedLocalWorker,
+    #[cfg(all(feature = "nrf-dual-task", not(feature = "nrf-multi-transport")))]
     worker: &'static mut NrfLocalTrustedWorker<SelectedDispatcher>,
+    #[cfg(feature = "nrf-3ap-task-experimental")]
+    ap_worker: &'static mut nrf52840::composite_existing::ExistingWorker,
 }
 #[inline(never)]
 fn initialize() -> Runtime {
@@ -232,6 +365,11 @@ fn initialize() -> Runtime {
     let peripherals = Peripherals::take().unwrap();
     LED.init(peripherals.P0);
     uart_init();
+
+
+
+
+
 
     log("boot");
     configure_selected_user_presence(uart_write_str);
@@ -262,6 +400,29 @@ fn initialize() -> Runtime {
     set_vtor(BOARD.app_flash_origin);
     log("softdevice enabled");
     LED.success_pulse();
+
+    #[cfg(feature = "nrf-3ap-setup-experimental")]
+    {
+        let _clock = nrf52840::token_clock::NrfRtc1TokenClock::start(peripherals.RTC1);
+        nrf52840_ble_poll_tick::start(peripherals.RTC2);
+        nrf52840::internal_uart::start();
+        let executor = EXECUTOR.init(Executor::new());
+        executor.run(|spawner| {
+            spawner.spawn(softdevice_task(sd).unwrap());
+            spawner.spawn(composite_setup_task(sd).unwrap());
+        });
+    }
+
+
+
+
+
+
+
+
+
+
+
 
     let server = match Server::new(sd) {
         Ok(server) => {
@@ -304,6 +465,8 @@ fn initialize() -> Runtime {
     let arbiter = initialized.arbiter;
     #[cfg(all(feature = "nrf-multi-transport", feature = "nrf-dual-task"))]
     let worker = initialized.worker;
+    #[cfg(feature = "nrf-3ap-task-experimental")]
+    let ap_worker = initialize_ap_worker(sd);
 
     #[cfg(all(not(feature = "nrf-dual-task"), not(feature = "nrf-multi-transport")))]
     let fido_backend = dispatcher;
@@ -329,6 +492,7 @@ fn initialize() -> Runtime {
     log("boundary=nrf-local-mailbox-usb-ccid-ble-arbiter");
     let sd: &'static Softdevice = sd;
 
+
     #[cfg(feature = "nrf-ble-mpu-product")]
     nrf52840_ble_multi::initialize_permissions();
     nrf52840_ble_poll_tick::start(peripherals.RTC2);
@@ -345,6 +509,8 @@ fn initialize() -> Runtime {
         arbiter,
         #[cfg(feature = "nrf-dual-task")]
         worker,
+        #[cfg(feature = "nrf-3ap-task-experimental")]
+        ap_worker,
     }
 }
 
@@ -352,8 +518,32 @@ fn initialize() -> Runtime {
 struct SharedRuntime {
     arbiter: &'static SharedArbiter,
     #[cfg(feature = "nrf-dual-task")]
-    worker: &'static mut NrfLocalTrustedWorker<SelectedDispatcher>,
+    worker: &'static mut SelectedLocalWorker,
 }
+
+#[cfg(feature = "nrf-3ap-task-experimental")]
+#[inline(never)]
+fn initialize_ap_worker(
+    sd: &'static Softdevice,
+) -> &'static mut nrf52840::composite_existing::ExistingWorker {
+    static AP_WORKER: StaticCell<nrf52840::composite_existing::ExistingWorker> = StaticCell::new();
+    let hash = nrf52840::fido::shared_card_sha256().expect("FIDO SHA self-test");
+
+    #[cfg(all(feature = "nrf-3ap-hardware-trial", feature = "up-always-present"))]
+    log_word("ap_heap_free_before", PROBE_ALLOCATOR.free() as u32);
+    let worker = unsafe {
+        nrf52840::composite_existing::open_worker_with_pin_hash(
+            sd,
+            nrf52840::token_clock::NrfRtc1TokenClock,
+            hash,
+        )
+    };
+    #[cfg(all(feature = "nrf-3ap-hardware-trial", feature = "up-always-present"))]
+    log_word("ap_heap_free_after", PROBE_ALLOCATOR.free() as u32);
+    let worker = worker.expect("existing AP media");
+    AP_WORKER.init(worker)
+}
+
 
 #[cfg(feature = "nrf-multi-transport")]
 #[inline(never)]
@@ -364,7 +554,16 @@ fn initialize_shared_backend(
     rtc: nrf52840_pac::RTC1,
 ) -> SharedRuntime {
     log("dispatcher build begin");
+    #[cfg(not(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial")))]
     let dispatcher = match build_dispatcher(sd, nvmc, ficr, rtc) {
+        Ok(dispatcher) => dispatcher,
+        Err(_) => {
+            log("rng init failed");
+            LED.error_fast();
+        }
+    };
+    #[cfg(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial"))]
+    let dispatcher = match build_dispatcher_in_place(sd, nvmc, ficr, rtc) {
         Ok(dispatcher) => dispatcher,
         Err(_) => {
             log("rng init failed");
@@ -373,19 +572,49 @@ fn initialize_shared_backend(
     };
     #[cfg(feature = "nrf-ble-mpu-product")]
     {
+
+
+        let arbiter = nrf52840_ble_multi::initialize_backend(dispatcher);
+
+
+        #[cfg(feature = "nrf-3ap-mpu-ecc-trial")]
+        unsafe {
+            nrf52840_ble_multi::open_and_install_apdu_owner(
+                sd,
+                nrf52840::token_clock::NrfRtc1TokenClock,
+            )
+            .expect("existing AP media");
+        }
+
+
+
+
         return SharedRuntime {
-            arbiter: nrf52840_ble_multi::initialize_backend(dispatcher),
+            arbiter,
         };
     }
     #[cfg(not(feature = "nrf-ble-mpu-product"))]
     {
         #[cfg(feature = "nrf-dual-task")]
-        static WORKER: StaticCell<NrfLocalTrustedWorker<SelectedDispatcher>> = StaticCell::new();
-        #[cfg(feature = "nrf-dual-task")]
+        static WORKER: StaticCell<SelectedLocalWorker> = StaticCell::new();
+        #[cfg(all(feature = "nrf-dual-task", not(feature = "nrf-3ap-task-experimental")))]
         let worker = WORKER.init(NrfLocalTrustedWorker::new(dispatcher));
+        #[cfg(feature = "nrf-3ap-task-experimental")]
+        let worker = initialize_borrowed_worker(&WORKER, dispatcher);
         #[cfg(feature = "nrf-dual-task")]
-        let backend: SharedBackend = local_mailbox_backend();
-        #[cfg(not(feature = "nrf-dual-task"))]
+        let backend = local_mailbox_backend();
+        #[cfg(feature = "nrf-3ap-task-experimental")]
+        let backend = manekey::frontend::ingress::external_apdu::FidoGate::with_fault(
+            backend,
+            &nrf52840_ble_multi::AP_RESERVED,
+            &nrf52840_ble_multi::AP_FAULT,
+        );
+        #[cfg(feature = "nrf-3ap-direct-trial")]
+        let backend = manekey::frontend::ingress::external_apdu::FidoGate::new(
+            dispatcher,
+            &nrf52840_ble_multi::AP_RESERVED,
+        );
+        #[cfg(all(not(feature = "nrf-dual-task"), not(feature = "nrf-3ap-direct-trial")))]
         let backend: SharedBackend = dispatcher;
         static ARBITER: StaticCell<SharedArbiter> = StaticCell::new();
         let arbiter = ARBITER.init(embassy_sync::blocking_mutex::Mutex::new(RefCell::new(
@@ -398,6 +627,15 @@ fn initialize_shared_backend(
             worker,
         }
     }
+}
+
+#[cfg(feature = "nrf-3ap-task-experimental")]
+#[inline(never)]
+fn initialize_borrowed_worker(
+    worker: &'static StaticCell<SelectedLocalWorker>,
+    dispatcher: &'static mut SelectedDispatcher,
+) -> &'static mut SelectedLocalWorker {
+    worker.init_with(|| NrfLocalTrustedWorker::from_ref(dispatcher))
 }
 
 fn prepare_softdevice_bootloader_forwarding() {
@@ -453,6 +691,31 @@ fn init_fido_service_values(server: &Server) {
     }
 }
 
+#[cfg(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-mpu-ecc-trial", feature = "nrf-3ap-direct-trial"))]
+#[inline(never)]
+fn build_dispatcher_in_place(
+    sd: &'static Softdevice,
+    nvmc: NVMC,
+    ficr: FICR,
+    rtc1: RTC1,
+) -> Result<&'static mut SelectedDispatcher, EntropyError> {
+    static DISPATCHER: StaticCell<core::mem::MaybeUninit<SelectedDispatcher>> = StaticCell::new();
+    let entropy = HmacDrbgEntropy::new(SoftdeviceEntropy::new(sd))?;
+    SelectedDispatcher::try_initialize_in_place_with_backends_and_observer(
+        DISPATCHER.init(core::mem::MaybeUninit::uninit()),
+        |slot| nrf52840::storage::initialize_selected_softdevice_storage(slot, nvmc, uart_write_str),
+        selected_user_presence(uart_write_str, true, BLE_UP_TIMEOUT_POLLS),
+        UnavailableUserVerification,
+        |records, entropy| {
+            let (keys, pin) = selected_softdevice_crypto_backends(ficr, rtc1, uart_write_str, records, entropy);
+            Ok::<_, EntropyError>((pin, keys))
+        },
+        entropy,
+        transport::USB_BLE_TRANSPORTS,
+        TextPresenceObserver::new(uart_write_str),
+    )
+}
+
 fn build_dispatcher(
     sd: &'static Softdevice,
     nvmc: NVMC,
@@ -479,6 +742,40 @@ fn build_dispatcher(
         ),
     )
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[embassy_executor::task]
 async fn advertise_task(
@@ -589,9 +886,51 @@ async fn softdevice_task(sd: &'static Softdevice) {
     sd.run().await;
 }
 
+#[cfg(feature = "nrf-3ap-setup-experimental")]
+#[embassy_executor::task]
+async fn composite_setup_task(sd: &'static Softdevice) {
+    use nrf52840::composite_setup::SetupWorker;
+    use manekey_platform_support::{composite_maintenance::Shared, composite_setup_serial::SetupSerial};
+    static QUEUE: Shared = Shared::new();
+    fn no_log(_: &str) {}
+    let mut serial = SetupSerial::new();
+    let presence = selected_user_presence(no_log, true, BLE_UP_TIMEOUT_POLLS);
+    let mut worker = SetupWorker::new(presence, cfg!(any()                         ));
+    let entropy = SoftdeviceEntropy::new(sd);
+    let mut ticks = nrf52840_ble_poll_tick::usb_current();
+    let mut last_input = nrf52840::token_clock::apdu_monotonic_ms();
+    let mut last_presence = last_input;
+    loop {
+        ticks = nrf52840_ble_poll_tick::usb_wait_after(ticks).await;
+        let now = nrf52840::token_clock::apdu_monotonic_ms();
+        if nrf52840::internal_uart::take_overflow() {
+            serial.disconnect(&QUEUE);
+        }
+        for _ in 0..64 {
+            let Some(byte) = nrf52840::internal_uart::read() else { break };
+            last_input = now;
+            if let Some(response) = serial.push(&QUEUE, byte) {
+                nrf52840::internal_uart::write(&response);
+            }
+        }
+        if now.wrapping_sub(last_input) >= 5_000 {
+            serial.timeout(&QUEUE);
+            last_input = now;
+        }
+        if now.wrapping_sub(last_presence) >= 125 {
+            last_presence = now;
+
+
+            unsafe { nrf52840::composite_setup::poll(&mut worker, &QUEUE, entropy, u64::from(now)) };
+        }
+    }
+}
+
+
+
 #[cfg(all(feature = "nrf-dual-task", feature = "nrf-multi-transport"))]
 #[embassy_executor::task]
-async fn trusted_worker_task(worker: &'static mut NrfLocalTrustedWorker<SelectedDispatcher>) {
+async fn trusted_worker_task(worker: &'static mut SelectedLocalWorker) {
     let mut previous = nrf52840_ble_poll_tick::current();
     loop {
         let _ = worker.pump_once(&NRF_MAILBOX);
@@ -599,7 +938,7 @@ async fn trusted_worker_task(worker: &'static mut NrfLocalTrustedWorker<Selected
     }
 }
 
-/// One connection owns this frontend; ticker and worker must continue while requests are pending.
+
 async fn run_gatt_connection(
     conn: &Connection,
     server: &Server,
@@ -681,6 +1020,9 @@ async fn run_gatt_connection(
     connection_state.fido.on_disconnect();
     #[cfg(feature = "nrf-multi-transport")]
     {
+
+
+
         drop(connection_state);
         let mut previous = nrf52840_ble_poll_tick::current();
         let mut settled = false;
@@ -721,9 +1063,13 @@ fn handle_fido_gatt_event(
 ) {
     match event {
         ServerEvent::FidoService(FidoServiceEvent::ControlPointWrite(data)) => {
+
+
             log("gatt control point write");
             #[cfg(all(feature = "nrf-dual-task", not(feature = "nrf-multi-transport")))]
             {
+
+
                 if handle_control_point_write_and_drain::<BLE_PACKET_LEN>(
                     fido,
                     &data,
@@ -767,7 +1113,7 @@ fn handle_fido_gatt_event(
     }
 }
 
-/// Advances only on controller acceptance; success does not acknowledge peer delivery.
+
 fn send_notifications(
     conn: &Connection,
     server: &Server,

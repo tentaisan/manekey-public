@@ -6,16 +6,26 @@
 
 use cyw43::aligned_bytes;
 
+
+
 #[cfg(feature = "pico-ble-security")]
 use manekey::transport::ble::BleBondAdmission;
 use manekey::transport::ble::BleBondStore;
-#[cfg(feature = "pico-ble-bond-flash")]
+#[cfg(any(
+    feature = "pico-ble-bond-flash",
+    feature = "rp-composite-tz-nonsecure-ble"
+))]
 use manekey::transport::ble::{StoredBleBond, StoredBleSecurityLevel};
 
 #[cfg(feature = "pico-ble-bond-flash")]
 type SelectedBleBondStore = manekey_rp::platform::rp::storage::SharedBleBondFlashStorage<'static>;
-#[cfg(not(feature = "pico-ble-bond-flash"))]
+#[cfg(all(
+    not(feature = "pico-ble-bond-flash"),
+    not(feature = "rp-composite-tz-nonsecure-ble")
+))]
 type SelectedBleBondStore = ();
+#[cfg(feature = "rp-composite-tz-nonsecure-ble")]
+type SelectedBleBondStore = manekey::boundary::ble_bond_gateway::ArmBleBondGatewayStore;
 
 #[cfg(feature = "pico-ble-bond-flash")]
 fn selected_ble_bond_store(flash: &'static SharedRpFlash<'static>) -> SelectedBleBondStore {
@@ -24,13 +34,17 @@ fn selected_ble_bond_store(flash: &'static SharedRpFlash<'static>) -> SelectedBl
 
 #[cfg(all(
     not(feature = "pico-ble-bond-flash"),
-    not(feature = "trustzone-nonsecure-image")
+    not(feature = "trustzone-nonsecure-image"),
+    not(feature = "rp-composite-tz-nonsecure-ble")
 ))]
 fn selected_ble_bond_store(_flash: &'static SharedRpFlash<'static>) -> SelectedBleBondStore {
     ()
 }
 
-#[cfg(feature = "pico-ble-bond-flash")]
+#[cfg(any(
+    feature = "pico-ble-bond-flash",
+    feature = "rp-composite-tz-nonsecure-ble"
+))]
 fn stored_ble_bond_from_trouble(bond: &trouble_host::BondInformation) -> StoredBleBond {
     let mut bd_addr = [0; 6];
     bd_addr.copy_from_slice(&bond.identity.addr.addr.into_inner());
@@ -49,7 +63,10 @@ fn stored_ble_bond_from_trouble(bond: &trouble_host::BondInformation) -> StoredB
     }
 }
 
-#[cfg(feature = "pico-ble-bond-flash")]
+#[cfg(any(
+    feature = "pico-ble-bond-flash",
+    feature = "rp-composite-tz-nonsecure-ble"
+))]
 fn stored_ble_bond_to_trouble(bond: StoredBleBond) -> trouble_host::BondInformation {
     let security_level = match bond.security_level {
         StoredBleSecurityLevel::NoEncryption => SecurityLevel::NoEncryption,
@@ -73,7 +90,8 @@ fn stored_ble_bond_to_trouble(bond: StoredBleBond) -> trouble_host::BondInformat
     feature = "up-always-present",
     feature = "up-gpio15",
     feature = "up-bootsel-experimental",
-    feature = "trustzone-usb-ble-nonsecure-experimental"
+    feature = "trustzone-usb-ble-nonsecure-experimental",
+    feature = "rp-composite-tz-nonsecure-ble"
 )))]
 compile_error!("select one Pico W user-presence provider");
 
@@ -84,7 +102,7 @@ compile_error!("select one Pico W user-presence provider");
 ))]
 compile_error!("Pico W user-presence providers are mutually exclusive");
 
-#[cfg(feature = "chip-rp235xa")]
+#[cfg(all(feature = "chip-rp235xa", not(feature = "rp-composite-cyw43-role")))]
 #[unsafe(link_section = ".start_block")]
 #[used]
 static IMAGE_DEF: embassy_rp::block::Block<3> = {
@@ -172,7 +190,10 @@ type SelectedEntropySource =
 
 #[cfg(feature = "chip-rp235xa")]
 type SelectedEntropySource = manekey::ctaphid::entropy::HmacDrbgEntropy<
-    manekey_rp::platform::rp2350::entropy::Rp2350Trng<'static, embassy_rp::peripherals::TRNG>,
+    manekey_rp::platform::rp2350::entropy::BoundedRp2350Trng<
+        'static,
+        embassy_rp::peripherals::TRNG,
+    >,
 >;
 
 fn fido_ble_device_name(profile: &manekey::transport::ble::FidoBleProfile) -> &str {
@@ -211,6 +232,9 @@ fn selected_user_presence() -> SelectedUserPresence {
     manekey_rp::platform::rp::user_interface::core0_bootsel_presence()
 }
 
+
+
+
 #[cfg(feature = "chip-rp2040")]
 fn selected_entropy() -> SelectedEntropySource {
     manekey::ctaphid::entropy::HmacDrbgEntropy::new(manekey_rp::platform::rp::entropy::RoscEntropy)
@@ -222,7 +246,7 @@ fn selected_entropy(
     trng: embassy_rp::Peri<'static, embassy_rp::peripherals::TRNG>,
 ) -> SelectedEntropySource {
     manekey::ctaphid::entropy::HmacDrbgEntropy::new(
-        manekey_rp::platform::rp2350::entropy::Rp2350Trng::new(embassy_rp::trng::Trng::new(
+        manekey_rp::platform::rp2350::entropy::BoundedRp2350Trng::new(embassy_rp::trng::Trng::new(
             trng,
             Irqs,
             Default::default(),
@@ -237,10 +261,8 @@ static WIFI_CLM_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> =
     &cyw43::Aligned(*cyw43_firmware::CYW43_43439A0_CLM);
 static BT_FW_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> =
     &cyw43::Aligned(*cyw43_firmware::CYW43_43439A0_BTFW);
-static NVRAM_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> = aligned_bytes!(env!(
-    "MANEKEY_CYW43_NVRAM_VERIFIED",
-    "Set MANEKEY_CYW43_NVRAM_FILE to the fixed upstream NVRAM file"
-));
+static NVRAM_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> =
+    aligned_bytes!(env!("MANEKEY_CYW43_NVRAM_VERIFIED", "Set MANEKEY_CYW43_NVRAM_FILE to the fixed upstream NVRAM file"));
 
 #[cfg(not(feature = "pico-ble-security"))]
 #[gatt_server]
@@ -332,6 +354,10 @@ async fn init_cyw43_bluetooth(
     let cs = embassy_rp::gpio::Output::new(cs_pin, embassy_rp::gpio::Level::High);
     let mut pio = embassy_rp::pio::Pio::new(pio0, Irqs);
 
+
+
+
+
     #[cfg(not(feature = "rp2350-cyw43-polling"))]
     let spi = cyw43_pio::PioSpi::new(
         &mut pio.common,
@@ -347,16 +373,43 @@ async fn init_cyw43_bluetooth(
     #[cfg(feature = "rp2350-cyw43-polling")]
     let spi = SelectedCyw43Spi::new(&mut pio.common, pio.sm0, cs, dio_pin, clk_pin);
 
-    static STATE: static_cell::StaticCell<cyw43::State> = static_cell::StaticCell::new();
-    let state = STATE.init(cyw43::State::new());
+    #[cfg(feature = "rp2040-mpu-composite-bootstrap-role")]
+    let state = {
+        static TAKEN: static_cell::StaticCell<()> = static_cell::StaticCell::new();
+        static mut STATE: cyw43::State = cyw43::State::new();
+        TAKEN.init(());
+
+        unsafe { &mut *core::ptr::addr_of_mut!(STATE) }
+    };
+    #[cfg(not(feature = "rp2040-mpu-composite-bootstrap-role"))]
+    let state = {
+        static STATE: static_cell::StaticCell<cyw43::State> = static_cell::StaticCell::new();
+        STATE.init(cyw43::State::new())
+    };
     let (_net_device, bt_device, mut control, runner) =
         cyw43::new_with_bluetooth(state, pwr, spi, WIFI_FW_BYTES, BT_FW_BYTES, NVRAM_BYTES).await;
 
+
+
+
+
     spawner.spawn(cyw43_task(runner).unwrap());
+
+
+
+
 
     control.init(WIFI_CLM_BYTES).await;
 
+
+
+
+
     control.gpio_set(0, true).await;
+
+
+
+
 
     defmt::info!("CYW43 Bluetooth HCI initialized");
 
@@ -366,10 +419,19 @@ async fn init_cyw43_bluetooth(
 #[cfg(any(feature = "board-ui-experimental", feature = "trustzone-cyw43-ui"))]
 #[embassy_executor::task]
 /// Sole CYW43 GPIO owner; Secure-shared hint memory must remain readable for the selected image.
-async fn cyw43_board_ui_task(mut control: cyw43::Control<'static>) -> ! {
+async fn cyw43_board_ui_task(control: cyw43::Control<'static>) -> ! {
+    cyw43_board_ui_loop(control, || {}).await
+}
+
+#[cfg(any(feature = "board-ui-experimental", feature = "trustzone-cyw43-ui"))]
+async fn cyw43_board_ui_loop(
+    mut control: cyw43::Control<'static>,
+    ready: impl FnOnce(),
+) -> ! {
     use manekey::presence::PresenceUiHint;
 
     let mut last_level = true;
+    let mut ready = Some(ready);
     loop {
         #[cfg(feature = "board-ui-experimental")]
         let level = matches!(BOARD_UI_STATUS.get(), PresenceUiHint::TouchRequired);
@@ -382,6 +444,9 @@ async fn cyw43_board_ui_task(mut control: cyw43::Control<'static>) -> ! {
         if level != last_level {
             control.gpio_set(0, level).await;
             last_level = level;
+        }
+        if let Some(ready) = ready.take() {
+            ready();
         }
         embassy_time::Timer::after_millis(25).await;
     }
@@ -431,7 +496,15 @@ async fn flush_notifications<P: PacketPool>(
             continue;
         };
 
+
+
+
+
         let _notify = status.notify(conn, &value, false).await;
+
+
+
+
 
         if let Err(error) = _notify {
             defmt::warn!(
@@ -442,6 +515,7 @@ async fn flush_notifications<P: PacketPool>(
         }
         #[cfg(not(any(feature = "board-ui-experimental", feature = "trustzone-cyw43-ui")))]
         control.gpio_set(0, false).await;
+
 
         embassy_time::Timer::after_millis(30).await;
         #[cfg(not(any(feature = "board-ui-experimental", feature = "trustzone-cyw43-ui")))]
@@ -504,7 +578,10 @@ where
                     conn.raw().disconnect();
                     continue;
                 }
-                #[cfg(feature = "pico-ble-bond-flash")]
+                #[cfg(any(
+                    feature = "pico-ble-bond-flash",
+                    feature = "rp-composite-tz-nonsecure-ble"
+                ))]
                 if let Some(record) = bond.as_ref() {
                     if !_bond_store.store_bond(stored_ble_bond_from_trouble(record)) {
                         defmt::warn!("BLE bond flash write failed");
@@ -591,6 +668,12 @@ where
                 if runtime.should_poll_status() {
                     let mut notify_sink = NotifySink::new();
                     let poll = fido.poll_status::<BLE_PACKET_LEN>(&mut notify_sink);
+
+
+
+
+
+
 
                     if poll.is_err() {
                         defmt::warn!("FIDO BLE poll error");

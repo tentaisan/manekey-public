@@ -1,19 +1,30 @@
 use super::PIN_RETRIES_MAX;
 
+
+
+
 pub const COMPACT_PIN_UV_AUTH_SLOT_SIZE: usize = 256;
+
+
+
+
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Contains a PIN verifier; Copy/Debug can expose it and drop does not erase it.
 pub struct PinUvAuthState {
     pin_hash: Option<[u8; 16]>,
     retries: u8,
+    policy: super::PinPolicyState,
 }
 
 impl PinUvAuthState {
+
     pub const fn new_unset() -> Self {
         Self {
             pin_hash: None,
             retries: PIN_RETRIES_MAX,
+            policy: super::PinPolicyState::new(),
         }
     }
 
@@ -21,34 +32,56 @@ impl PinUvAuthState {
         if retries > PIN_RETRIES_MAX {
             return None;
         }
-        Some(Self { pin_hash, retries })
+        Some(Self {
+            pin_hash,
+            retries,
+            policy: super::PinPolicyState::new(),
+        })
     }
+
+    pub fn policy(&self) -> super::PinPolicyState {
+        self.policy
+    }
+    pub fn set_policy(&mut self, policy: super::PinPolicyState) {
+        self.policy = policy;
+    }
+
 
     pub fn pin_is_set(&self) -> bool {
         self.pin_hash.is_some()
     }
 
+
     pub fn retries(&self) -> u8 {
         self.retries
     }
 
+
     pub fn set_pin_hash(&mut self, pin_hash: [u8; 16]) {
         self.pin_hash = Some(pin_hash);
         self.retries = PIN_RETRIES_MAX;
+        self.policy.pin_length = None;
     }
+
 
     pub fn decrement_retries(&mut self) {
         self.retries = self.retries.saturating_sub(1);
     }
 
+
     pub fn reset_retries(&mut self) {
         self.retries = PIN_RETRIES_MAX;
     }
+
 
     pub fn pin_hash(&self) -> Option<[u8; 16]> {
         self.pin_hash
     }
 }
+
+
+
+
 
 /// Plaintext compact PIN slot with CRC/commit metadata, not authentication or rollback protection.
 pub struct CompactPinUvAuthSlot;
@@ -67,6 +100,7 @@ impl CompactPinUvAuthSlot {
     const CHECKSUM_OFFSET: usize = 28;
     const COMMIT_OFFSET: usize = 32;
 
+
     pub fn encode(
         slot: &mut [u8; COMPACT_PIN_UV_AUTH_SLOT_SIZE],
         sequence: u32,
@@ -78,6 +112,11 @@ impl CompactPinUvAuthSlot {
         slot[Self::VERSION_OFFSET] = Self::FORMAT_VERSION;
         slot[Self::PIN_SET_OFFSET] = u8::from(state.pin_is_set());
         slot[Self::RETRIES_OFFSET] = state.retries();
+        if state.policy() != super::PinPolicyState::new() {
+            slot[36..44].copy_from_slice(&state.policy().encode());
+            let policy_checksum = Self::checksum(sequence, &slot[36..44]);
+            slot[44..48].copy_from_slice(&policy_checksum.to_be_bytes());
+        }
         slot[Self::SEQUENCE_OFFSET..Self::SEQUENCE_OFFSET + 4]
             .copy_from_slice(&sequence.to_be_bytes());
         if let Some(pin_hash) = state.pin_hash() {
@@ -89,6 +128,7 @@ impl CompactPinUvAuthSlot {
         slot[Self::COMMIT_OFFSET..Self::COMMIT_OFFSET + Self::COMMIT_MARKER.len()]
             .copy_from_slice(&Self::COMMIT_MARKER);
     }
+
 
     pub fn decode(slot: &[u8; COMPACT_PIN_UV_AUTH_SLOT_SIZE]) -> Option<(u32, PinUvAuthState)> {
         if slot[Self::MAGIC_OFFSET..Self::MAGIC_OFFSET + Self::MAGIC.len()] != Self::MAGIC
@@ -118,9 +158,19 @@ impl CompactPinUvAuthSlot {
             1 => Some(slot[Self::HASH_OFFSET..Self::HASH_END].try_into().ok()?),
             _ => return None,
         };
-        PinUvAuthState::from_stored(pin_hash, slot[Self::RETRIES_OFFSET])
-            .map(|state| (sequence, state))
+
+        let policy = super::PinPolicyState::decode(&slot[36..44])?;
+        if slot[36..44] != [0xff; 8]
+            && slot[44..48] != Self::checksum(sequence, &slot[36..44]).to_be_bytes()
+        {
+            return None;
+        }
+        PinUvAuthState::from_stored(pin_hash, slot[Self::RETRIES_OFFSET]).map(|mut state| {
+            state.set_policy(policy);
+            (sequence, state)
+        })
     }
+
 
     pub fn newest(
         first: &[u8; COMPACT_PIN_UV_AUTH_SLOT_SIZE],

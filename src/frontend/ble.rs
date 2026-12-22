@@ -1,8 +1,15 @@
+
+
+
+
+
+
 use crate::{
     ctaphid::trusted::TrustedBackend,
     frontend::ingress::{IngressArbiter, IngressId},
     transport::ble::{BleFidoError, BleFidoFragmentSink, BleFidoProfileHandler, BleFidoProtocol},
 };
+
 
 /// Connection-local BLE framing bound to one ingress owner.
 /// Disconnect cancellation may require subsequent settle polling.
@@ -25,6 +32,7 @@ impl BleFidoIngressFrontend {
         self.ingress
     }
 
+
     pub fn bind<'a, T: TrustedBackend>(
         &'a mut self,
         arbiter: &'a mut IngressArbiter<T>,
@@ -36,9 +44,57 @@ impl BleFidoIngressFrontend {
     }
 }
 
+
 pub struct BleFidoIngressHandler<'a, T: TrustedBackend> {
     frontend: &'a mut BleFidoIngressFrontend,
     arbiter: &'a mut IngressArbiter<T>,
+}
+
+
+
+pub struct OwnedBleFidoIngress<T: TrustedBackend> {
+    arbiter: IngressArbiter<T>,
+    frontend: BleFidoIngressFrontend,
+}
+
+impl<T: TrustedBackend> OwnedBleFidoIngress<T> {
+    pub fn new(backend: T, max_fragment_len: usize, ingress: IngressId) -> Self {
+        Self {
+            arbiter: IngressArbiter::new(backend),
+            frontend: BleFidoIngressFrontend::new(max_fragment_len, ingress),
+        }
+    }
+}
+
+impl<T: TrustedBackend> BleFidoProfileHandler for OwnedBleFidoIngress<T> {
+    fn handle_control_point_write<const MAX_FRAGMENT: usize>(
+        &mut self,
+        fragment: &[u8],
+        sink: &mut impl BleFidoFragmentSink,
+    ) -> Result<usize, BleFidoError> {
+        self.frontend
+            .bind(&mut self.arbiter)
+            .handle_control_point_write::<MAX_FRAGMENT>(fragment, sink)
+    }
+
+    fn poll_status<const MAX_FRAGMENT: usize>(
+        &mut self,
+        sink: &mut impl BleFidoFragmentSink,
+    ) -> Result<usize, BleFidoError> {
+        self.frontend
+            .bind(&mut self.arbiter)
+            .poll_status::<MAX_FRAGMENT>(sink)
+    }
+
+    fn on_disconnect(&mut self) {
+        self.frontend.bind(&mut self.arbiter).on_disconnect();
+    }
+
+    fn settle_disconnected_backend(&mut self) -> bool {
+        self.frontend
+            .bind(&mut self.arbiter)
+            .settle_disconnected_backend()
+    }
 }
 
 impl<T: TrustedBackend> BleFidoProfileHandler for BleFidoIngressHandler<'_, T> {
@@ -70,6 +126,7 @@ impl<T: TrustedBackend> BleFidoProfileHandler for BleFidoIngressHandler<'_, T> {
     }
 
     fn settle_disconnected_backend(&mut self) -> bool {
+
         if !self.frontend.settling_disconnect {
             return true;
         }

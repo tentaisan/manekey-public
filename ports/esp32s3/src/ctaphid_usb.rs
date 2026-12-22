@@ -20,12 +20,18 @@ pub async fn run_esp32s3_ctaphid_usb(
 }
 
 #[cfg(feature = "usb-ble-multi")]
-pub async fn run_esp32s3_ctaphid_usb_multi(
+pub async fn run_esp32s3_ctaphid_usb_multi<
+    #[cfg(feature = "usb-ccid-experimental")] H: manekey::frontend::ccid::CcidApduHandler<
+            manekey::frontend::ingress::IngressArbiter<crate::multi_transport::SelectedBackend>,
+        > + 'static,
+    #[cfg(feature = "usb-ccid-experimental")] const REQUEST: usize,
+    #[cfg(feature = "usb-ccid-experimental")] const RESPONSE: usize,
+>(
     driver: Driver<'static>,
     app: &mut MultiUsbFrontend,
     identity: &CtaphidUsbDeviceInfo,
     #[cfg(feature = "usb-ccid-experimental")]
-    buffers: &'static mut crate::usb_composite::CcidIoBuffers,
+    buffers: &'static mut crate::usb_composite::CcidIoBuffers<H, REQUEST, RESPONSE>,
 ) -> ! {
     crate::usb_composite::run_esp_usb_ingress(
         driver,

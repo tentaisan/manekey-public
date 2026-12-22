@@ -17,8 +17,12 @@ const RTC_COUNTER_MASK: u32 = 0x00ff_ffff;
 static TICKS: AtomicU32 = AtomicU32::new(0);
 static WAKER: Mutex<RefCell<Option<Waker>>> = Mutex::new(RefCell::new(None));
 
+
+
 #[cfg(feature = "nrf-multi-transport")]
 static WORKER_WAKER: Mutex<RefCell<Option<Waker>>> = Mutex::new(RefCell::new(None));
+#[cfg(feature = "nrf-3ap-task-experimental")]
+static AP_WAKER: Mutex<RefCell<Option<Waker>>> = Mutex::new(RefCell::new(None));
 #[cfg(feature = "nrf-multi-transport")]
 static USB_TICKS: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "nrf-multi-transport")]
@@ -40,7 +44,9 @@ pub(super) fn start(rtc: RTC2) {
     };
     #[cfg(not(feature = "nrf-ble-mpu-product"))]
     unsafe {
-        core.NVIC.set_priority(interrupt::RTC2, 7)
+
+
+        core.NVIC.set_priority(interrupt::RTC2, 0xe0)
     };
     unsafe { cortex_m::peripheral::NVIC::unmask(interrupt::RTC2) };
     rtc.tasks_start.write(|w| unsafe { w.bits(1) });
@@ -70,6 +76,8 @@ pub(super) async fn wait_after(previous: u32) -> u32 {
     .await
 }
 
+
+
 #[cfg(all(feature = "nrf-multi-transport", not(feature = "nrf-ble-mpu-product")))]
 /// Reserve this wake registration for the single trusted worker.
 pub(super) async fn worker_wait_after(previous: u32) -> u32 {
@@ -80,6 +88,26 @@ pub(super) async fn worker_wait_after(previous: u32) -> u32 {
         }
         critical_section::with(|cs| {
             *WORKER_WAKER.borrow_ref_mut(cs) = Some(cx.waker().clone());
+        });
+        let current = current();
+        if current != previous {
+            Poll::Ready(current)
+        } else {
+            Poll::Pending
+        }
+    })
+    .await
+}
+
+#[cfg(feature = "nrf-3ap-task-experimental")]
+pub(super) async fn ap_wait_after(previous: u32) -> u32 {
+    poll_fn(|cx| {
+        let observed = current();
+        if observed != previous {
+            return Poll::Ready(observed);
+        }
+        critical_section::with(|cs| {
+            *AP_WAKER.borrow_ref_mut(cs) = Some(cx.waker().clone());
         });
         let current = current();
         if current != previous {
@@ -149,6 +177,13 @@ fn RTC2() {
     #[cfg(feature = "nrf-multi-transport")]
     {
         let waker = critical_section::with(|cs| WORKER_WAKER.borrow_ref_mut(cs).take());
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+    #[cfg(feature = "nrf-3ap-task-experimental")]
+    {
+        let waker = critical_section::with(|cs| AP_WAKER.borrow_ref_mut(cs).take());
         if let Some(waker) = waker {
             waker.wake();
         }

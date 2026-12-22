@@ -26,16 +26,36 @@ managed-internal-uart = ["internal-uart", "usb-ble-multi", "flash-managed-keys"]
 ble = ["dep:embassy-executor", "dep:embassy-futures", "dep:embassy-sync", "dep:embassy-time", "dep:esp-alloc", "dep:esp-radio", "dep:esp-rtos", "dep:heapless", "dep:log", "dep:static_cell", "dep:trouble-host"]
 ble-security = ["ble", "trouble-host/log", "trouble-host/security"]
 ble-bonded-only = ["ble-security"]
+experimental-ble-pairing-setup = ["ble-security"]
 usb-ble-multi = ["usb-hid", "ble-bonded-only", "client-pin-flash"]
 usb-ble-dual-task = ["usb-ble-multi"]
 usb-ble-dual-core = ["usb-ble-multi"]
 usb-ccid-experimental = ["usb-ble-multi", "manekey/embassy-usb-transport"]
 board-ui = ["usb-ble-multi"]
 up-always-present = []
-usb-hid = ["dep:embassy-executor", "dep:embassy-futures", "dep:embassy-time", "dep:embassy-usb", "dep:esp-alloc", "dep:esp-rtos", "dep:static_cell"]
+ap-object-media = ["dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-piv-media = ["ap-object-media", "manekey-platform-support/piv-media", "manekey-platform-support/object-snapshot-heap"]
+ap-openpgp-ecc-media = ["ap-object-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap"]
+ap-ecc-composite = ["ap-piv-media", "ap-openpgp-ecc-media", "manekey-platform-support/composite-media", "manekey/object-mailbox"]
+ap-three-app-base = ["ap-ecc-composite", "manekey-platform-support/object-snapshot-compact-experimental", "usb-ccid-experimental"]
+ap-three-app-existing = ["ap-three-app-base", "usb-ble-dual-core"]
+ap-three-app-task = ["ap-three-app-base", "usb-ble-dual-task"]
+ap-three-app-direct = ["ap-three-app-base"]
+ap-three-app-direct-irq-experimental = ["ap-three-app-direct", "manekey/direct-ccid-wire"]
+ap-shared-hw-aes-base = ["ap-three-app-base", "manekey/piv-external-admin-aes"]
+ap-shared-hw-aes = ["ap-shared-hw-aes-base", "ap-three-app-existing"]
+ap-rsa-mbedtls-base = ["ap-shared-hw-aes-base", "dep:manekey-mbedtls-rsa"]
+ap-rsa-mbedtls-experimental = ["ap-rsa-mbedtls-base", "ap-three-app-existing"]
+ap-rsa-hw-base = ["ap-rsa-mbedtls-base", "manekey-mbedtls-rsa/experimental-external-modexp", "dep:zeroize"]
+ap-rsa-hw-experimental = ["ap-rsa-hw-base", "ap-three-app-existing"]
+ap-rsa-hw-cooperative-base = ["ap-rsa-hw-base", "manekey-mbedtls-rsa/cooperative-provider"]
+ap-rsa-hw-cooperative-experimental = ["ap-rsa-hw-cooperative-base", "ap-three-app-existing"]
+ap-three-app-setup = ["ap-ecc-composite", "usb-hid", "dep:embassy-sync", "dep:zeroize", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-batch-maintenance"]
+usb-hid = ["manekey/embassy-usb-transport", "dep:embassy-executor", "dep:embassy-futures", "dep:embassy-time", "dep:embassy-usb", "dep:esp-alloc", "dep:esp-rtos", "dep:static_cell"]
 internal-uart = ["dep:static_cell"]
 log-jtag-serial = ["esp-println/jtag-serial"]
 log-uart = ["esp-println/uart"]
+log-none = ["esp-println/no-op"]
 
 [dependencies]
 embedded-storage = "0.3"
@@ -136,14 +156,30 @@ optional = true
 path = "../.."
 default-features = false
 
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
 [dependencies.manekey-fips204-scratch]
 path = "../../crates/crypto/fips204-scratch"
 default-features = false
 features = ["ml-dsa-44"]
 optional = true
 
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+default-features = false
+features = ["size-optimized"]
+optional = true
+
 [dependencies.static_cell]
 version = "2"
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
 optional = true
 
 [dependencies.trouble-host]
@@ -221,6 +257,9 @@ branch = "main"
 git = "https://github.com/embassy-rs/embassy"
 branch = "main"
 
+[patch."https://github.com/esp-rs/esp-hal".xtensa-lx-rt]
+path = "../../vendor/xtensa-lx-rt"
+
 [[bin]]
 name = "esp32s3_usb_fido"
 path = "src/bin/products/esp32s3_usb_fido.rs"
@@ -242,3 +281,8 @@ path = "src/bin/products/esp32s3_internal_uart_fido.rs"
 required-features = ["internal-uart"]
 
 [workspace]
+
+[[bin]]
+name = "esp32s3_3ap_setup"
+path = "src/bin/products/esp32s3_3ap_setup.rs"
+required-features = ["ap-three-app-setup"]

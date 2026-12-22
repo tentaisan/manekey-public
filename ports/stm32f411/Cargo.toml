@@ -50,6 +50,10 @@ branch = "main"
 version = "0.11"
 default-features = false
 
+[dependencies.zeroize]
+version = "1"
+default-features = false
+
 [dependencies.manekey-fips204-scratch]
 path = "../../crates/crypto/fips204-scratch"
 default-features = false
@@ -61,11 +65,56 @@ path = "../.."
 default-features = false
 features = ["embassy-usb-transport", "up-always-present", "key-storage-derived", "pin-storage-volatile"]
 
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+optional = true
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+features = ["composite"]
+optional = true
+
+[dependencies.embassy-usb-synopsys-otg]
+path = "vendor/embassy-otg"
+optional = true
+
+[patch."https://github.com/embassy-rs/embassy".embassy-usb-synopsys-otg]
+path = "vendor/embassy-otg"
+
 [features]
 default = []
+composite-link-fixture = ["manekey/key-wrap", "manekey/piv-p256", "manekey/openpgp-software", "manekey/object-snapshot-heap", "dep:embedded-alloc", "dep:manekey-mbedtls-rsa", "dep:manekey-platform-support", "manekey-platform-support/composite-shared-snapshot"]
+composite-flash-readonly = ["product-layout", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+composite-capture-link = ["composite-link-fixture", "composite-flash-readonly", "manekey/object-mailbox", "manekey-platform-support/fido-media"]
+composite-runtime-experimental = ["composite-capture-link", "flash-managed-keys", "usb-only", "usb-ccid", "manekey-platform-support/object-snapshot-heap"]
+composite-compact-journal = ["composite-runtime-experimental", "manekey/object-pages-compact-experimental", "manekey/object-journal-heap-scratch"]
+composite-interrupt-usb-common-experimental = ["composite-compact-journal", "embassy-executor/executor-interrupt", "manekey-mbedtls-rsa/size-optimized", "manekey-platform-support/composite-shared-snapshot-piv-rsa"]
+composite-interrupt-usb-worker-experimental = ["composite-interrupt-usb-common-experimental", "dual-task", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core"]
+composite-interrupt-usb-direct-experimental = ["composite-interrupt-usb-common-experimental", "manekey/object-snapshot-interrupt-experimental", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core"]
+f411-dual-restartable-rsa-common = ["composite-interrupt-usb-common-experimental", "dual-task", "experimental-adc-lsi-entropy", "physical-up", "manekey-mbedtls-rsa/arm-general-registers-only", "manekey-mbedtls-rsa/experimental-private-embedded"]
+f411-dual-restartable-rsa-link-analysis = ["f411-dual-restartable-rsa-common"]
+f411-dual-restartable-rsa-fixture = ["f411-dual-restartable-rsa-common"]
+f411-direct-ecc-3ap = ["composite-compact-journal", "experimental-adc-lsi-entropy", "physical-up"]
+f411-direct-restartable-rsa-common = ["composite-compact-journal", "experimental-adc-lsi-entropy", "manekey-platform-support/composite-shared-snapshot-piv-rsa", "manekey-mbedtls-rsa/arm-general-registers-only"]
+f411-direct-restartable-rsa-embedded-analysis = ["f411-direct-restartable-rsa-common", "manekey-mbedtls-rsa/experimental-private-embedded", "physical-up"]
+f411-direct-restartable-rsa-fixture = ["f411-direct-restartable-rsa-common", "manekey-mbedtls-rsa/experimental-private-embedded"]
+f411-direct-rsa-runtime-fixture = ["f411-direct-restartable-rsa-common", "manekey-mbedtls-rsa/experimental-private-embedded", "physical-up"]
+f411-direct-rsa-yield-experimental = ["f411-direct-restartable-rsa-fixture"]
+f411-direct-rsa-runtime-yield-fixture = ["f411-direct-rsa-runtime-fixture"]
+composite-migration-app-link = ["composite-runtime-experimental"]
+composite-batch-maintenance = ["composite-runtime-experimental", "manekey-platform-support/composite-batch-maintenance"]
+composite-blank-3ap = ["composite-batch-maintenance", "composite-migration-app-link", "manekey-platform-support/composite-blank-3ap", "manekey-platform-support/compact-journal-experimental"]
 experimental-adc-lsi-entropy = []
 product-layout = []
 usb-ccid = []
+usb-only = []
 physical-up = []
 dual-task = []
 flash-managed-keys = ["product-layout"]
@@ -76,6 +125,58 @@ ml-dsa-scratch = ["manekey/experimental-large-message-buffers", "manekey/experim
 mpu-layout = ["product-layout"]
 mpu-usb-hid = ["embassy-time/generic-queue-8", "manekey/privileged-usb-pump"]
 mpu-usb-ccid = ["mpu-usb-hid", "usb-ccid", "manekey/privileged-usb-ccid"]
+mpu-apdu-layout-probe = ["mpu-layout", "mpu-usb-ccid"]
+mpu-composite-type-probe = ["mpu-apdu-layout-probe", "composite-runtime-experimental"]
+mpu-composite-transient-pin-probe = ["mpu-composite-type-probe", "manekey/pin-journal-transient-heap"]
+mpu-composite-compact-journal-probe = ["mpu-composite-transient-pin-probe", "composite-compact-journal"]
+mpu-composite-migration-link-probe = ["mpu-composite-compact-journal-probe"]
+mpu-composite-open-link-probe = ["mpu-composite-compact-journal-probe"]
+mpu-composite-mailbox-link-probe = ["mpu-composite-open-link-probe"]
+mpu-composite-heap-key-page-probe = ["mpu-composite-mailbox-link-probe", "manekey/managed-key-heap-page"]
+mpu-composite-runtime-link-probe = ["mpu-composite-heap-key-page-probe"]
+mpu-composite-compact-usb-link-probe = ["mpu-composite-runtime-link-probe", "manekey/privileged-usb-compact-future-probe"]
+mpu-composite-heap-paired-link-probe = ["mpu-composite-compact-usb-link-probe"]
+mpu-composite-static-frontend-link-probe = ["mpu-composite-heap-paired-link-probe"]
+mpu-composite-cooperative-link-probe = ["mpu-composite-static-frontend-link-probe", "manekey/arm-m-thread-once", "manekey-mbedtls-rsa/arm-general-registers-only"]
+mpu-composite-cooperative-rsa-link-probe = ["mpu-composite-cooperative-link-probe", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core", "manekey-platform-support/composite-shared-snapshot-piv-rsa"]
+mpu-composite-restartable-rsa-link-probe = ["mpu-composite-cooperative-link-probe", "manekey-mbedtls-rsa/experimental-private-embedded", "manekey-mbedtls-rsa/size-optimized", "manekey-platform-support/composite-shared-snapshot-piv-rsa"]
+mpu-composite-rsa-size-link-probe = ["mpu-composite-cooperative-rsa-link-probe", "manekey-mbedtls-rsa/size-optimized"]
+mpu-composite-wide-chaining-link-probe = ["mpu-composite-cooperative-link-probe"]
+mpu-composite-rtos-svc-link-probe = ["mpu-composite-heap-paired-link-probe"]
+f411-otg-ccid-tracking = ["mpu-composite-runtime-link-probe", "dep:embassy-usb-synopsys-otg", "embassy-usb-synopsys-otg/f411-ccid-tracking", "manekey/privileged-usb-ccid-tracking-experimental"]
+mpu-composite-flash-turn-link-probe = ["mpu-composite-cooperative-link-probe", "f411-otg-ccid-tracking", "manekey/boundary-lease"]
+mpu-privileged-ccid-owner-link-probe = ["mpu-composite-cooperative-link-probe", "manekey/privileged-ccid-owner-experimental"]
+mpu-fido-worker-link-probe = ["mpu-privileged-ccid-owner-link-probe", "mpu-composite-flash-turn-link-probe"]
+f411-idle-physical-erase-contract = ["mpu-fido-worker-link-probe"]
+f411-physical-idle-candidate = ["f411-idle-physical-erase-contract"]
+f411-fido-request-physical-candidate = ["f411-idle-physical-erase-contract"]
+f411-composite-physical-provider = ["mpu-fido-worker-link-probe"]
+f411-composite-normal-candidate = ["f411-composite-physical-provider", "mpu-composite-rsa-size-link-probe", "experimental-adc-lsi-entropy", "physical-up"]
+f411-composite-normal-runtime-experimental = ["f411-composite-normal-candidate", "f411-fido-request-physical-candidate"]
+f411-mpu-restartable-rsa-fixture = ["f411-composite-physical-provider", "f411-fido-request-physical-candidate", "mpu-composite-restartable-rsa-link-probe", "experimental-adc-lsi-entropy", "physical-up"]
+f411-mpu-rsa-erased-resource-fixture = ["f411-mpu-restartable-rsa-fixture", "f411-erased-snapshot-experimental"]
+f411-physical-diagnostic = ["f411-physical-idle-candidate", "mpu-composite-rsa-size-link-probe", "experimental-adc-lsi-entropy", "physical-up"]
+f411-migration-cutover-on-boot = ["f411-physical-diagnostic", "composite-migration-app-link", "composite-batch-maintenance", "manekey-platform-support/composite-setup-usb"]
+f411-setup-transport-core = ["composite-migration-app-link", "composite-batch-maintenance", "mpu-usb-ccid", "experimental-adc-lsi-entropy", "physical-up", "embassy-executor/executor-interrupt", "manekey/object-pages-compact-experimental", "manekey/object-journal-heap-scratch", "manekey-platform-support/composite-setup-usb", "dep:embassy-usb-synopsys-otg"]
+f411-migration-separate = ["f411-setup-transport-core"]
+f411-migration-preflight = ["f411-migration-separate"]
+f411-migration-ecc-preflight = ["f411-migration-preflight"]
+f411-migration-preflight-public = ["f411-migration-preflight"]
+f411-erased-snapshot-core = []
+f411-erased-snapshot-experimental = ["mpu-composite-flash-turn-link-probe", "f411-erased-snapshot-core"]
+f411-setup-worker-core = ["f411-setup-transport-core", "manekey/privileged-usb-setup-experimental"]
+f411-migration-setup-experimental = ["f411-migration-cutover-on-boot", "f411-migration-separate", "f411-erased-snapshot-experimental", "f411-setup-worker-core"]
+f411-blank-setup-experimental = ["f411-migration-setup-experimental", "composite-blank-3ap"]
+f411-blank-fresh-root-core = ["f411-setup-worker-core", "composite-blank-3ap", "f411-erased-snapshot-core", "product-layout"]
+f411-blank-fresh-root-experimental = ["f411-blank-setup-experimental", "f411-blank-fresh-root-core", "f411-composite-physical-provider"]
+f411-standalone-blank-link-analysis = ["f411-blank-fresh-root-core", "f411-composite-normal-runtime-experimental", "f411-erased-snapshot-experimental"]
+f411-standalone-setup = ["f411-blank-fresh-root-core"]
+f411-standalone-blank = ["f411-standalone-setup", "f411-mpu-restartable-rsa-fixture", "f411-erased-snapshot-experimental"]
+f411-direct-standalone = ["f411-standalone-setup", "f411-direct-rsa-runtime-fixture"]
+f411-dual-standalone = ["f411-standalone-setup", "f411-dual-restartable-rsa-fixture"]
+f411-direct-blank-setup-analysis = ["f411-blank-fresh-root-core", "f411-direct-restartable-rsa-embedded-analysis"]
+f411-dual-blank-setup-analysis = ["f411-blank-fresh-root-core", "f411-dual-restartable-rsa-link-analysis"]
+mpu-owner-flash-x32-link-probe = ["mpu-privileged-ccid-owner-link-probe", "mpu-composite-flash-turn-link-probe"]
 
 [profile.release]
 opt-level = "s"

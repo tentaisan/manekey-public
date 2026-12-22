@@ -1,8 +1,29 @@
+
+
 use crate::security::policy::Access;
+
 
 pub const TRUSTED_CALL_ECALL_ID: u32 = 0x504d_ec10;
 
+
+pub const APDU_CALL_ECALL_ID: u32 = 0x504d_ec25;
+
+
+pub const MANAGEMENT_CALL_ECALL_ID: u32 = 0x504d_ec26;
+
+
+pub const BOOTSTRAP_POLL_ECALL_ID: u32 = 0x504d_ec27;
+pub const BOOTSTRAP_POLL_READY: u32 = 0;
+pub const BOOTSTRAP_POLL_WAITING: u32 = 6;
+
+
+
+
+
+
+
 pub const USER_EVENT_RETURN_ECALL_ID: u32 = 0x504d_ec22;
+
 
 pub const BYTE_IO_ECALL_ID: u32 = 0x504d_ec23;
 pub const BYTE_IO_READ: u32 = 0;
@@ -20,7 +41,10 @@ pub const fn byte_io_request_is_valid(operation: u32, value: u32) -> bool {
     }
 }
 
+
+
 pub const PRESENCE_PENDING_ECALL_ID: u32 = 0x504d_ec24;
+
 
 pub const BLE_BOND_ECALL_ID: u32 = 0x504d_ec21;
 pub const BLE_BOND_OP_LOAD: u32 = 0;
@@ -32,9 +56,11 @@ pub const BLE_BOND_STATUS_INVALID: u32 = 2;
 pub const BLE_BOND_STATUS_FAILED: u32 = 3;
 pub const BLE_BOND_STATUS_DENIED: u32 = 4;
 
+
 pub const CYW43_GPIO_ECALL_ID: u32 = 0x504d_ec1b;
 pub const CYW43_GPIO_STATUS_OK: u32 = 0;
 pub const CYW43_GPIO_STATUS_DENIED: u32 = 1;
+
 
 pub const TIMER_ARM_ECALL_ID: u32 = 0x504d_ec1d;
 
@@ -71,6 +97,10 @@ pub const fn fixed_buffer_is_in_region(
     }
 }
 
+
+
+
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EcallIslandRegion {
     pub base: usize,
@@ -93,6 +123,10 @@ impl EcallIslandRegion {
         }
     }
 }
+
+
+
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// Generic user text/shared/stack layout; ports configure PMP and deny private trap-stack access.
@@ -126,6 +160,10 @@ impl EcallIslandLayout {
             },
         }
     }
+
+
+
+
 
     /// Checks nonempty disjoint ranges only, not hardware encoding, permissions or bootloader conflicts.
     pub const fn is_valid(self) -> bool {
@@ -168,6 +206,10 @@ impl Cyw43GpioCommand {
     }
 }
 
+
+
+
+
 #[cfg(feature = "experimental-large-message-buffers")]
 pub const SHARED_CALL_REGION_SOFT_LIMIT: usize = 8192;
 #[cfg(not(feature = "experimental-large-message-buffers"))]
@@ -190,6 +232,7 @@ impl PermissionEncoding {
     }
 }
 
+
 pub const STANDARD_PERMISSION_ENCODING: PermissionEncoding = PermissionEncoding {
     read: 0b001,
     write: 0b010,
@@ -197,11 +240,16 @@ pub const STANDARD_PERMISSION_ENCODING: PermissionEncoding = PermissionEncoding 
     napot: 0b11 << 3,
 };
 
+
+
+
+
 /// Caller supplies aligned base and power-of-two size at least eight bytes.
 /// This unchecked encoding does not validate or install PMP permissions.
 pub const fn napot_csr_addr(base: usize, size: usize) -> usize {
     (base | ((size - 1) >> 1)) >> 2
 }
+
 
 pub const fn pmp_entry_cfg(cfg: &[u32; 4], entry: usize) -> Option<u8> {
     if entry >= 16 {
@@ -223,6 +271,7 @@ pub const fn pmp_unlocked_mask(cfg: &[u32; 4]) -> u16 {
     }
     mask
 }
+
 
 pub const fn pmp_addr_writable(cfg: &[u32; 4], entry: usize) -> bool {
     let Some(value) = pmp_entry_cfg(cfg, entry) else {

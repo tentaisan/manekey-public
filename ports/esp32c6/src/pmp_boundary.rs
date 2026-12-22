@@ -16,10 +16,29 @@ pub const USER_STACK_TOR_LOWER_ENTRY: usize = 12;
 pub const USER_STACK_TOR_ENTRY: usize = 13;
 pub const MACHINE_MMIO_DENY_ENTRY: usize = 14;
 
+
+
+
 pub const BOOT_BROAD_RAM_ALLOW_ENTRY: usize = 5;
+
+
 
 pub const C6_PERIPHERAL_MMIO_BASE: usize = 0x6000_0000;
 pub const C6_PERIPHERAL_MMIO_SIZE: usize = 1024 * 1024;
+
+#[cfg(feature = "pmp-ap-media")]
+pub const AP_PRIVATE_FLASH_MAPPED_BASE: usize = 0x423c_0000;
+#[cfg(feature = "pmp-ap-media")]
+pub const AP_PRIVATE_FLASH_MAPPED_SIZE: usize = 256 * 1024;
+
+
+#[cfg(feature = "pmp-ap-media")]
+pub fn ap_private_flash_region_allowed(base: u32, len: u32) -> bool {
+    let Some(end) = base.checked_add(len) else {
+        return false;
+    };
+    len != 0 && base >= 0x3d_0000 && end <= 0x40_0000
+}
 
 #[derive(Clone, Copy)]
 pub struct TorRegion {
@@ -44,6 +63,8 @@ pub struct BoundaryReadback {
     pub user_text_top: usize,
 }
 
+
+
 pub fn ecall_island_layout(
     layout: BoundaryLayout,
     user_stack: TorRegion,
@@ -67,12 +88,28 @@ pub const fn tor_addr(addr: usize) -> usize {
     addr >> 2
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
 /// Install base ranges; the broad boot RAM allow remains active.
 ///
 /// # Safety
 /// Own the selected unlocked PMP entries and provide valid aligned bounds compatible with existing entries.
 /// Install a working trap path before changing U-mode access.
 pub unsafe fn install(layout: BoundaryLayout) -> BoundaryReadback {
+
+
+
+
     unsafe {
         pmpaddr3::write(tor_addr(layout.machine_private.start));
         pmpcfg0::set_pmp(3, Range::OFF, Permission::NONE, false);
@@ -93,12 +130,27 @@ pub unsafe fn install(layout: BoundaryLayout) -> BoundaryReadback {
     readback()
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
 /// Install the BLE-less policy; physical peripherals remain M-mode-owned.
 ///
 /// # Safety
 /// Meet install's requirements and own the additional stack, boot-allow and MMIO entries.
 /// Place every U-mode RAM object in shared or user_stack, keep ranges aligned and valid, and keep MPRV disabled.
 pub unsafe fn install_product(layout: BoundaryLayout, user_stack: TorRegion) -> BoundaryReadback {
+
+
+
     let readback = unsafe { install(layout) };
     unsafe {
         pmpaddr12::write(tor_addr(user_stack.start));
@@ -106,14 +158,32 @@ pub unsafe fn install_product(layout: BoundaryLayout, user_stack: TorRegion) -> 
         pmpaddr13::write(tor_addr(user_stack.end));
         pmpcfg3::set_pmp(1, Range::TOR, Permission::RW, false);
 
+
+
         pmpcfg1::set_pmp(1, Range::OFF, Permission::NONE, false);
         #[cfg(feature = "flash-managed-keys")]
         {
-            pmpaddr5::write(napot_csr_addr(0x423e_0000, 64 * 1024));
+
+
+            #[cfg(feature = "pmp-ap-media")]
+            let (private_flash_base, private_flash_size) =
+                (AP_PRIVATE_FLASH_MAPPED_BASE, AP_PRIVATE_FLASH_MAPPED_SIZE);
+            #[cfg(not(feature = "pmp-ap-media"))]
+            let (private_flash_base, private_flash_size) = (0x423e_0000, 64 * 1024);
+            assert!(
+                layout.user_text.end <= private_flash_base,
+                "U text overlaps private Flash"
+            );
+            pmpaddr5::write(napot_csr_addr(private_flash_base, private_flash_size));
             pmpcfg1::set_pmp(1, Range::NAPOT, Permission::NONE, false);
-            assert_eq!(pmpaddr5::read(), napot_csr_addr(0x423e_0000, 64 * 1024));
+            assert_eq!(
+                pmpaddr5::read(),
+                napot_csr_addr(private_flash_base, private_flash_size)
+            );
             assert_eq!((pmpcfg1::read().bits >> 8) & 0xff, 0x18);
         }
+
+
 
         pmpaddr14::write(napot_csr_addr(
             C6_PERIPHERAL_MMIO_BASE,

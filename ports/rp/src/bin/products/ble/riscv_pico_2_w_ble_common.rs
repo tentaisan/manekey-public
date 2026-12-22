@@ -10,19 +10,24 @@
 #[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
 use core::cell::RefCell;
 
+
+
 use cyw43::aligned_bytes;
 extern crate cyw43_riscv as cyw43;
 
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 use embassy_executor::Spawner;
 use embassy_futures::join::join3;
 use embassy_time::Timer;
 #[cfg(feature = "riscv-pico-2-w-ble-security")]
 use embassy_time::{Duration, Instant};
 use embedded_hal::digital::OutputPin;
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 use hal::Clock;
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 use hal::fugit::RateExtU32;
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 use hal::gpio::{FunctionPio0, OutputDriveStrength, OutputSlewRate, PinState};
-use hal::pio::{PIOBuilder, PIOExt, PinDir, ShiftDirection};
 #[cfg(feature = "riscv-pico-2-w-ble-security")]
 use manekey::transport::ble::BleBondAdmission;
 use manekey::transport::ble::{
@@ -45,16 +50,22 @@ use manekey::ctaphid::{
     },
 };
 #[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
+use manekey::frontend::ble::BleFidoIngressFrontend;
+#[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
 use manekey::frontend::ingress::{IngressArbiter, IngressId, IngressKind};
-#[cfg(not(feature = "riscv-pico-2-w-ble-multi-transport"))]
+#[cfg(all(
+    not(feature = "riscv-pico-2-w-ble-multi-transport"),
+    not(feature = "riscv-composite-cyw43-experimental")
+))]
 use manekey::transport::ble::BleFidoFrontend;
 #[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
-use manekey::transport::ble::{BleFidoError, BleFidoFragmentSink, BleFidoProtocol};
+use manekey::transport::ble::{BleFidoError, BleFidoFragmentSink};
 #[cfg(feature = "riscv-pico-2-w-ble-security")]
 use manekey::transport::ble::{StoredBleBond, StoredBleSecurityLevel};
 #[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
 use manekey_rp::platform::rp2350::riscv_usb::CTAPHID_REPORT_DESCRIPTOR;
-use manekey_rp::platform::rp2350::{riscv_cyw43_pio::RiscvCyw43PioSpi, riscv_embassy_time};
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
+use manekey_rp::platform::rp2350::{riscv_cyw43_pio::pico2w_polling_spi, riscv_embassy_time};
 use panic_halt as _;
 use rp235x_hal as hal;
 use static_cell::StaticCell;
@@ -73,7 +84,22 @@ compile_error!("RISC-V Pico 2 W BLE must select either GPIO15 or BOOTSEL user pr
 
 #[unsafe(link_section = ".start_block")]
 #[used]
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 static WIFI_FW_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> =
     &cyw43::Aligned(*cyw43_firmware_riscv::CYW43_43439A0);
@@ -81,10 +107,8 @@ static WIFI_CLM_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> =
     &cyw43::Aligned(*cyw43_firmware_riscv::CYW43_43439A0_CLM);
 static BT_FW_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> =
     &cyw43::Aligned(*cyw43_firmware_riscv::CYW43_43439A0_BTFW);
-static NVRAM_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> = aligned_bytes!(env!(
-    "MANEKEY_CYW43_NVRAM_VERIFIED",
-    "Set MANEKEY_CYW43_NVRAM_FILE to the fixed upstream NVRAM file"
-));
+static NVRAM_BYTES: &cyw43::Aligned<cyw43::A4, [u8]> =
+    aligned_bytes!(env!("MANEKEY_CYW43_NVRAM_VERIFIED", "Set MANEKEY_CYW43_NVRAM_FILE to the fixed upstream NVRAM file"));
 
 const CONNECTIONS_MAX: usize = 1;
 const L2CAP_CHANNELS_MAX: usize = 2;
@@ -106,6 +130,7 @@ const BLE_INGRESS: IngressId = IngressId::new(IngressKind::Ble, 0);
 static MULTI_ARBITER: critical_section::Mutex<RefCell<Option<IngressArbiter<SelectedBleBackend>>>> =
     critical_section::Mutex::new(RefCell::new(None));
 
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 fn selected_transport_ids() -> &'static [&'static [u8]] {
     #[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
     return manekey::transport::USB_BLE_TRANSPORTS;
@@ -115,14 +140,14 @@ fn selected_transport_ids() -> &'static [&'static [u8]] {
 
 #[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
 struct SharedBleFrontend {
-    protocol: BleFidoProtocol,
+    frontend: BleFidoIngressFrontend,
 }
 
 #[cfg(feature = "riscv-pico-2-w-ble-multi-transport")]
 impl SharedBleFrontend {
     const fn new() -> Self {
         Self {
-            protocol: BleFidoProtocol::new(BLE_PACKET_LEN),
+            frontend: BleFidoIngressFrontend::new(BLE_PACKET_LEN, BLE_INGRESS),
         }
     }
 }
@@ -136,9 +161,9 @@ impl BleFidoProfileHandler for SharedBleFrontend {
     ) -> Result<usize, BleFidoError> {
         critical_section::with(|cs| {
             let mut slot = MULTI_ARBITER.borrow_ref_mut(cs);
-            let mut backend = slot.as_mut().unwrap().bind(BLE_INGRESS);
-            self.protocol
-                .handle_write_with_backend::<MAX_FRAGMENT>(fragment, sink, &mut backend)
+            self.frontend
+                .bind(slot.as_mut().unwrap())
+                .handle_control_point_write::<MAX_FRAGMENT>(fragment, sink)
         })
     }
 
@@ -148,18 +173,26 @@ impl BleFidoProfileHandler for SharedBleFrontend {
     ) -> Result<usize, BleFidoError> {
         critical_section::with(|cs| {
             let mut slot = MULTI_ARBITER.borrow_ref_mut(cs);
-            let mut backend = slot.as_mut().unwrap().bind(BLE_INGRESS);
-            self.protocol
-                .poll_with_backend::<MAX_FRAGMENT>(sink, &mut backend)
+            self.frontend
+                .bind(slot.as_mut().unwrap())
+                .poll_status::<MAX_FRAGMENT>(sink)
         })
     }
 
     fn on_disconnect(&mut self) {
         critical_section::with(|cs| {
             let mut slot = MULTI_ARBITER.borrow_ref_mut(cs);
-            let mut backend = slot.as_mut().unwrap().bind(BLE_INGRESS);
-            self.protocol.disconnect_with_backend(&mut backend);
+            self.frontend.bind(slot.as_mut().unwrap()).on_disconnect();
         });
+    }
+
+    fn settle_disconnected_backend(&mut self) -> bool {
+        critical_section::with(|cs| {
+            let mut slot = MULTI_ARBITER.borrow_ref_mut(cs);
+            self.frontend
+                .bind(slot.as_mut().unwrap())
+                .settle_disconnected_backend()
+        })
     }
 }
 
@@ -205,6 +238,7 @@ fn stored_ble_bond_to_trouble(bond: StoredBleBond) -> trouble_host::BondInformat
     )
 }
 
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 type ButtonPin = hal::gpio::Pin<
     hal::gpio::bank0::Gpio15,
     hal::gpio::FunctionSio<hal::gpio::SioInput>,
@@ -261,6 +295,7 @@ struct FidoService {
     service_revision: &'static str,
 }
 
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 #[embassy_executor::task]
 /// Initialize once with exclusive radio/PIO/UART ownership and the selected backend; no CPU isolation is implied.
 async fn ble_runtime(
@@ -311,6 +346,7 @@ async fn ble_runtime(
     uart.write_full_blocking(b"\r\nMANEKEY RP2350 RISC-V CYW43 BLE\r\n");
     #[cfg(feature = "riscv-client-pin-sha256")]
     {
+
         assert!(unsafe { manekey_rp::platform::rp2350::riscv_crypto::sha256_known_answers() });
         uart.write_full_blocking(b"SHA256 KAT passed; ClientPIN hardware backend\r\n");
     }
@@ -364,37 +400,9 @@ async fn ble_runtime(
     clk.set_drive_strength(OutputDriveStrength::TwelveMilliAmps);
     clk.set_slew_rate(OutputSlewRate::Fast);
 
-    let (mut pio, sm0, _, _, _) = pio0.split(&mut resets);
-    let program = pio::pio_asm!(
-        ".side_set 1",
-        ".wrap_target",
-        "out pins, 1 side 0",
-        "jmp x-- 0 side 1",
-        "set pindirs, 0 side 0",
-        "nop side 0",
-        "in pins, 1 side 1",
-        "jmp y-- 4 side 0",
-        "wait 1 pin 0 side 0",
-        "irq 0 side 0",
-        ".wrap",
-    )
-    .program;
-    let installed = pio.install(&program).unwrap();
-    let wrap_target = installed.wrap_target();
-    let (mut sm, rx, tx) = PIOBuilder::from_installed_program(installed)
-        .set_pins(24, 1)
-        .out_pins(24, 1)
-        .in_pin_base(24)
-        .side_set_pin_base(29)
-        .clock_divisor_fixed_point(30, 0)
-        .autopull(true)
-        .autopush(true)
-        .out_shift_direction(ShiftDirection::Left)
-        .in_shift_direction(ShiftDirection::Left)
-        .build(sm0);
-    sm.set_pindirs([(24, PinDir::Output), (29, PinDir::Output)]);
-    sm.set_pins([(24, hal::pio::PinState::Low), (29, hal::pio::PinState::Low)]);
-    let spi = RiscvCyw43PioSpi::new(sm.start(), rx, tx, cs, wrap_target);
+    let spi = pico2w_polling_spi(pio0, &mut resets, cs);
+
+
 
     uart.write_full_blocking(b"PIO ready; initializing CYW43\r\n");
     let _ = pwr.set_low();
@@ -464,11 +472,19 @@ async fn ble_runtime(
             async {
                 control.init(WIFI_CLM_BYTES).await;
 
-                #[cfg(any(not(feature = "riscv-pico-2-w-internal-uart"), any()))]
+
+                #[cfg(any(
+                    not(feature = "riscv-pico-2-w-internal-uart"),
+                    any()
+                ))]
                 uart.write_full_blocking(b"CYW43 Bluetooth HCI initialized\r\n");
 
-                #[cfg(any(not(feature = "riscv-pico-2-w-internal-uart"), any()))]
+                #[cfg(any(
+                    not(feature = "riscv-pico-2-w-internal-uart"),
+                    any()
+                ))]
                 uart.write_full_blocking(b"CYW43 control ready; starting BLE advertising loop\r\n");
+
 
                 let _ = embassy_futures::join::join(
                     async {
@@ -487,6 +503,8 @@ async fn ble_runtime(
                         loop {
                             match advertise_fido(&mut peripheral, &server, &profile).await {
                                 Ok(conn) => {
+
+
                                     #[cfg(not(feature = "riscv-pico-2-w-internal-uart"))]
                                     uart.write_full_blocking(b"FIDO BLE connected\r\n");
                                     #[cfg(feature = "riscv-pico-2-w-ble-security")]
@@ -494,6 +512,13 @@ async fn ble_runtime(
                                         let raw = conn.raw();
                                         let _bondable =
                                             raw.set_bondable(admission.permits_new_bond());
+
+
+
+
+
+
+
                                     }
                                     #[cfg(feature = "riscv-pico-2-w-ble-security")]
                                     if !admission.permits_peer(conn.raw().is_bonded_peer()) {
@@ -516,9 +541,14 @@ async fn ble_runtime(
                                     #[cfg(not(feature = "riscv-pico-2-w-internal-uart"))]
                                     uart.write_full_blocking(b"FIDO BLE connection closed\r\n");
                                     drop(conn);
+                                    while !fido.settle_disconnected_backend() {
+                                        Timer::after_millis(100).await;
+                                    }
                                     Timer::after_millis(30).await;
                                 }
                                 Err(_) => {
+
+
                                     #[cfg(not(feature = "riscv-pico-2-w-internal-uart"))]
                                     uart.write_full_blocking(b"FIDO BLE advertise error\r\n");
                                     Timer::after_secs(1).await;
@@ -540,6 +570,23 @@ async fn internal_uart_loop(
     mut read: impl FnMut(&mut [u8]) -> usize,
     mut write: impl FnMut(&[u8]),
 ) {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     use manekey::ctaphid::trusted::TRUSTED_RESPONSE_MAX;
     use manekey::frontend::internal::{InterconnectCtap2Frontend, InterconnectCtap2Outcome};
     let mut frontend = InterconnectCtap2Frontend::<{ TRUSTED_RESPONSE_MAX + 32 }>::new(0);
@@ -559,6 +606,7 @@ async fn internal_uart_loop(
                 )
             });
             if let Ok(Some(InterconnectCtap2Outcome::Response { len })) = outcome {
+
                 for chunk in response[..len].chunks(32) {
                     write(chunk);
                     Timer::after_millis(1).await;
@@ -769,6 +817,7 @@ async fn advertise_fido<'values, 'server, C: Controller>(
     let mut scan_data = [0; 31];
     let scan_len = profile.encode_legacy_scan_response(&mut scan_data).unwrap();
 
+
     let advertiser = peripheral
         .advertise(
             &Default::default(),
@@ -778,6 +827,7 @@ async fn advertise_fido<'values, 'server, C: Controller>(
             },
         )
         .await?;
+
 
     Ok(advertiser.accept().await?.with_attribute_server(server)?)
 }
@@ -841,9 +891,14 @@ async fn gatt_events<C: Controller, P: PacketPool, B: BleBondStore>(
                 if let Some(bond) = bond.as_ref() {
                     let _ = _bond_store.store_bond(stored_ble_bond_from_trouble(bond));
                 }
+
+
+
             }
             #[cfg(feature = "riscv-pico-2-w-ble-security")]
             embassy_futures::select::Either::First(GattConnectionEvent::PairingFailed(_)) => {
+
+
                 conn.raw().disconnect();
                 security_disconnect_requested = true;
             }
@@ -851,9 +906,15 @@ async fn gatt_events<C: Controller, P: PacketPool, B: BleBondStore>(
             embassy_futures::select::Either::First(GattConnectionEvent::Encrypted {
                 bond: _bond,
                 ..
-            }) => {}
+            }) => {
+
+
+
+            }
             #[cfg(feature = "riscv-pico-2-w-ble-security")]
             embassy_futures::select::Either::First(GattConnectionEvent::BondLost) => {
+
+
                 if admission.permits_new_bond() {
                     let identity = conn.raw().peer_identity();
                     let _ = stack.remove_bond_information(identity);
@@ -895,6 +956,8 @@ async fn gatt_events<C: Controller, P: PacketPool, B: BleBondStore>(
                         .is_ok_and(|level| level.encrypted())
                 {
                     if !security_disconnect_requested {
+
+
                         conn.raw().disconnect();
                         security_disconnect_requested = true;
                     }
@@ -912,6 +975,177 @@ async fn gatt_events<C: Controller, P: PacketPool, B: BleBondStore>(
     Ok(())
 }
 
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+type SelectedBleRuntime = ();
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+const SELECTED_BLE_RUNTIME_TICK_MS: u64 = 100;
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+fn selected_ble_runtime_tick(_: &mut SelectedBleRuntime) {}
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+fn selected_ble_runtime_should_poll_status(_: &SelectedBleRuntime) -> bool {
+    true
+}
+
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+pub(super) static RADIO_READY: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "riscv-composite-cyw43-dual-core-experimental")]
+struct CompositeBondStore(manekey_rp::platform::rp::storage::RiscvBleBondFlashStorage);
+
+#[cfg(feature = "riscv-composite-cyw43-dual-core-experimental")]
+impl BleBondStore for CompositeBondStore {
+    fn load_bonds<F: FnMut(manekey::transport::ble::StoredBleBond)>(&mut self, visit: F) {
+        self.0.load_bonds(visit);
+    }
+    fn store_bond(&mut self, bond: manekey::transport::ble::StoredBleBond) -> bool {
+        let Some(_pause) = manekey_rp::platform::rp2350::riscv_dual_core::request_core1_xip_pause()
+        else {
+            return false;
+        };
+        self.0.store_bond(bond)
+    }
+    fn clear_bonds(&mut self) -> bool {
+        let Some(_pause) = manekey_rp::platform::rp2350::riscv_dual_core::request_core1_xip_pause()
+        else {
+            return false;
+        };
+        self.0.clear_bonds()
+    }
+}
+
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+pub(super) type RadioPower = hal::gpio::Pin<
+    hal::gpio::bank0::Gpio23,
+    hal::gpio::FunctionSio<hal::gpio::SioOutput>,
+    hal::gpio::PullDown,
+>;
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+pub(super) type RadioCs = hal::gpio::Pin<
+    hal::gpio::bank0::Gpio25,
+    hal::gpio::FunctionSio<hal::gpio::SioOutput>,
+    hal::gpio::PullDown,
+>;
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+pub(super) type RadioData =
+    hal::gpio::Pin<hal::gpio::bank0::Gpio24, hal::gpio::FunctionPio0, hal::gpio::PullDown>;
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+pub(super) type RadioClock =
+    hal::gpio::Pin<hal::gpio::bank0::Gpio29, hal::gpio::FunctionPio0, hal::gpio::PullDown>;
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+pub(super) type RadioSpi = manekey_rp::platform::rp2350::riscv_cyw43_pio::RiscvCyw43PioSpi<
+    (hal::pac::PIO0, hal::pio::SM0),
+    RadioCs,
+>;
+
+#[cfg(feature = "riscv-composite-cyw43-experimental")]
+#[embassy_executor::task]
+pub(super) async fn composite_radio(
+    mut pwr: RadioPower,
+    spi: RadioSpi,
+    _data: RadioData,
+    _clock: RadioClock,
+) -> ! {
+    use core::sync::atomic::Ordering;
+    let _ = pwr.set_low();
+    static STATE: StaticCell<cyw43::State> = StaticCell::new();
+    let state = STATE.init(cyw43::State::new());
+    let (_net, bt, mut control, runner) =
+        cyw43::new_with_bluetooth(state, pwr, spi, WIFI_FW_BYTES, BT_FW_BYTES, NVRAM_BYTES).await;
+    let controller: ExternalController<_, 10> = ExternalController::new(bt);
+    let profile = FidoBleProfile::manekey();
+    let address = Address::random(profile.address);
+    let mut resources: HostResources<_, DefaultPacketPool, CONNECTIONS_MAX, L2CAP_CHANNELS_MAX> =
+        HostResources::new();
+    let stack = trouble_host::new(controller, &mut resources)
+        .set_random_address(address)
+        .set_io_capabilities(IoCapabilities::NoInputNoOutput);
+    let host = stack.build();
+    #[cfg(not(feature = "riscv-composite-cyw43-dual-core-experimental"))]
+    let mut bonds = manekey_rp::platform::rp::storage::RiscvBleBondFlashStorage::new();
+    #[cfg(feature = "riscv-composite-cyw43-dual-core-experimental")]
+    let mut bonds =
+        CompositeBondStore(manekey_rp::platform::rp::storage::RiscvBleBondFlashStorage::new());
+    bonds.load_bonds(|record| {
+        let _ = host.add_bond_information(stored_ble_bond_to_trouble(record));
+    });
+    let mut ble_runner = host.runner();
+    let mut peripheral = host.peripheral();
+    let server = Server::new_with_config(GapConfig::Peripheral(PeripheralConfig {
+        name: core::str::from_utf8(profile.device_name).unwrap_or("ManeKey FIDO BLE"),
+        appearance: &appearance::UNKNOWN,
+    }))
+    .unwrap();
+    let admission = BleBondAdmission::from_bonded_only(true);
+    let mut fido = super::usb::BleIngress::new(BLE_PACKET_LEN);
+    let mut runtime = ();
+    let _ = join3(
+        runner.run(),
+        async {
+            loop {
+                if ble_runner.run().await.is_err() {
+                    panic!("TrouBLE runner stopped");
+                }
+            }
+        },
+        async {
+            control.init(WIFI_CLM_BYTES).await;
+            RADIO_READY.store(true, Ordering::Release);
+            let _ = embassy_futures::join::join(
+                async {
+                    let mut previous = None;
+                    loop {
+                        let lit = manekey_rp::platform::rp2350::riscv_ui::PRESENCE_UI.get()
+                            == manekey::presence::PresenceUiHint::TouchRequired;
+                        if previous != Some(lit) {
+                            control.gpio_set(0, lit).await;
+                            previous = Some(lit);
+                        }
+                        Timer::after_millis(10).await;
+                    }
+                },
+                async {
+                    loop {
+                        match advertise_fido(&mut peripheral, &server, &profile).await {
+                            Ok(conn) => {
+                                let _ = conn.raw().set_bondable(false);
+                                if !admission.permits_peer(conn.raw().is_bonded_peer()) {
+                                    conn.raw().disconnect();
+                                    drop(conn);
+                                    Timer::after_millis(30).await;
+                                    continue;
+                                }
+                                let _ = gatt_events(
+                                    &host,
+                                    &server,
+                                    &conn,
+                                    &mut fido,
+                                    &mut runtime,
+                                    &mut bonds,
+                                    admission,
+                                )
+                                .await;
+                                drop(conn);
+                                while !fido.settle_disconnected_backend() {
+                                    Timer::after_millis(100).await;
+                                }
+                                Timer::after_millis(30).await;
+                            }
+                            Err(_) => Timer::after_secs(1).await,
+                        }
+                    }
+                },
+            )
+            .await;
+        },
+    )
+    .await;
+    loop {
+        Timer::after_secs(1).await;
+    }
+}
+
+#[cfg(not(feature = "riscv-composite-cyw43-experimental"))]
 #[hal::entry]
 fn main() -> ! {
     let mut pac = hal::pac::Peripherals::take().unwrap();

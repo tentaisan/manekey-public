@@ -1,4 +1,4 @@
-use crate::data_flash::{BLOCK, DataFlash};
+use crate::data_flash::{BLOCK, DataFlash, SIZE};
 use core::cell::RefCell;
 use manekey::ctaphid::{
     pin_uv_auth::{
@@ -15,11 +15,34 @@ use zeroize::{Zeroize, Zeroizing};
 
 pub type SharedFlash = RefCell<DataFlash>;
 const _: () = assert!(FLASH_SECTOR_SIZE == BLOCK && PIN_UV_AUTH_PAGE_SIZE == BLOCK);
+// The final block is not enough for a separate two-bank AP journal. Keep these
+// reservations independent of enabled features so presets preserve FIDO data.
+const ROOT_BASE: usize = 0;
+const PIN_BASE: usize = BLOCK;
+const CREDENTIAL_BASE: usize = 3 * BLOCK;
+const KEY_BASE: usize = 5 * BLOCK;
+const FIDO_END: usize = 7 * BLOCK;
+const _: () = assert!(ROOT_BASE + BLOCK == PIN_BASE);
+const _: () = assert!(PIN_BASE + 2 * BLOCK == CREDENTIAL_BASE);
+const _: () = assert!(CREDENTIAL_BASE + 2 * BLOCK == KEY_BASE);
+const _: () = assert!(KEY_BASE + 2 * BLOCK == FIDO_END && FIDO_END <= SIZE);
+
+fn journal_error(stage: &str, error: crate::data_flash::Error) {
+
+
+
+
+
+
+
+
+    let _ = (stage, error);
+}
 
 pub fn device_secret(flash: &SharedFlash, candidate: &[u8; 32]) -> Result<[u8; 32], ()> {
     let mut page = Zeroizing::new([0xff; BLOCK]);
     let mut flash = flash.try_borrow_mut().map_err(|_| ())?;
-    flash.read(0, &mut *page).map_err(|_| ())?;
+    flash.read(ROOT_BASE, &mut *page).map_err(|_| ())?;
     if page.iter().all(|b| *b == 0xff) {
         page[..8].copy_from_slice(b"MKRAKEY1");
         page[16..48].copy_from_slice(candidate);
@@ -56,14 +79,14 @@ pub struct Journal {
 
 impl Journal {
     pub const fn credentials(flash: &'static SharedFlash) -> Self {
-        Self::new(flash, 3 * BLOCK)
+        Self::new(flash, CREDENTIAL_BASE)
     }
     pub const fn pin(flash: &'static SharedFlash) -> Self {
-        Self::new(flash, BLOCK)
+        Self::new(flash, PIN_BASE)
     }
     #[cfg(feature = "flash-managed-keys")]
     pub const fn keys(flash: &'static SharedFlash) -> Self {
-        Self::new(flash, 5 * BLOCK)
+        Self::new(flash, KEY_BASE)
     }
     const fn new(flash: &'static SharedFlash, base: usize) -> Self {
         Self {
@@ -90,14 +113,21 @@ impl Journal {
         }
         let offset = self.region.page_offset(page).ok_or(())?;
         let mut flash = self.flash.try_borrow_mut().map_err(|_| ())?;
-        flash.erase_block(offset).map_err(|_| ())?;
-        flash.program(offset, bytes).map_err(|_| ())?;
-        let mut verify = [0; BLOCK];
-        flash.read(offset, &mut verify).map_err(|_| ())?;
-        let matches = verify == bytes;
-        verify.zeroize();
-        if !matches {
-            return Err(());
+        flash
+            .erase_block(offset)
+            .map_err(|e| journal_error("erase", e))?;
+        flash
+            .program(offset, bytes)
+            .map_err(|e| journal_error("program", e))?;
+        // Keep snapshot verification off the already deep trusted signing stack.
+        let mut verify = Zeroizing::new([0; 64]);
+        for (index, expected) in bytes.chunks(verify.len()).enumerate() {
+            flash
+                .read(offset + index * verify.len(), &mut verify[..expected.len()])
+                .map_err(|e| journal_error("verify-read", e))?;
+            if verify[..expected.len()] != *expected {
+                return Err(());
+            }
         }
         self.pending = Some(page);
         Ok(())
@@ -108,12 +138,16 @@ impl Journal {
         }
         let offset = self.region.page_offset(page).ok_or(())?;
         let mut flash = self.flash.try_borrow_mut().map_err(|_| ())?;
-        flash.program(offset + at, marker).map_err(|_| ())?;
+        flash
+            .program(offset + at, marker)
+            .map_err(|e| journal_error("commit", e))?;
         let mut verify = [0; 4];
         flash.read(offset + at, &mut verify).map_err(|_| ())?;
         if verify != *marker {
             return Err(());
         }
+
+
         Ok(())
     }
 }

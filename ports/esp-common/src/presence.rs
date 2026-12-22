@@ -67,6 +67,8 @@ impl<'d> EspGpioUserPresence<'d> {
         Self::from_input(button, ESP_GPIO2_PRESENCE_CONFIG, true, "GPIO2")
     }
 
+
+
     /// Active-low GPIO9 BOOT input after normal boot; board must preserve reset-time strapping behavior.
     pub fn from_gpio9(gpio9: esp_hal::peripherals::GPIO9<'d>) -> Self {
         let button = Input::new(gpio9, InputConfig::default().with_pull(Pull::Up));
@@ -80,11 +82,13 @@ impl<'d> EspGpioUserPresence<'d> {
         description: &'static str,
     ) -> Self {
         let active = if active_low { "low" } else { "high" };
-        println!(
-            "{} initial level: {}",
-            description,
-            if button.is_low() { "low" } else { "high" }
-        );
+        if !cfg!(feature = "log-none") {
+            println!(
+                "{} initial level: {}",
+                description,
+                if button.is_low() { "low" } else { "high" }
+            );
+        }
         let input_info = PresenceInputInfo {
             kind: PresenceInputKind::PhysicalButton,
             active_level: if active_low {
@@ -100,8 +104,10 @@ impl<'d> EspGpioUserPresence<'d> {
             input_info,
             ..config
         };
-        println!("{} active level: {}", description, active);
-        write_presence_input_info(config.input_info, esp_log_fragment);
+        if !cfg!(feature = "log-none") {
+            println!("{} active level: {}", description, active);
+            write_presence_input_info(config.input_info, esp_log_fragment);
+        }
         Self {
             presence: TimedButtonPresence::new(
                 EspGpioButton {
@@ -134,7 +140,9 @@ impl UserPresence for EspGpioUserPresence<'_> {
     fn poll(&mut self) -> PresenceStatus {
         let status = self.presence.poll();
         if status == PresenceStatus::Confirmed && !self.reported_confirmed {
-            if !cfg!(all(feature = "internal-uart", feature = "log-uart")) {
+            if !cfg!(feature = "log-none")
+                && !cfg!(all(feature = "internal-uart", feature = "log-uart"))
+            {
                 println!("{} user presence confirmed", self.config.input_info.label);
             }
             self.reported_confirmed = true;
@@ -162,6 +170,7 @@ pub struct EspTextPresenceObserver;
 
 impl PresenceObserver for EspTextPresenceObserver {
     fn on_presence_event(&mut self, event: PresenceEvent) {
+
         if !cfg!(all(feature = "internal-uart", feature = "log-uart")) {
             println!(
                 "up {} reason={} hint={} action={}",

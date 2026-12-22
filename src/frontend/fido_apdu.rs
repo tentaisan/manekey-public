@@ -1,3 +1,10 @@
+
+
+
+
+
+
+use super::apdu::{CommandApdu, parse_apdu};
 use super::ingress::{IngressArbiter, IngressId, IngressKind};
 use crate::ctaphid::trusted::{
     TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX, TrustedBackend, TrustedResult,
@@ -27,15 +34,19 @@ const CTAP_KEEPALIVE_CANCEL: u8 = 0x2d;
 const STATUS_PROCESSING: u8 = 0x01;
 const STATUS_UP_NEEDED: u8 = 0x02;
 
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NfcApduReply<'a> {
     pub data: &'a [u8],
     pub status_word: u16,
 }
 
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NfcApduOutcome<'a> {
+
     Reply(NfcApduReply<'a>),
+
 
     Deferred,
 
@@ -46,17 +57,6 @@ pub enum NfcApduOutcome<'a> {
 enum ResponseEncoding {
     Short { le: usize },
     Extended,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct CommandApdu<'a> {
-    cla: u8,
-    ins: u8,
-    p1: u8,
-    p2: u8,
-    data: &'a [u8],
-    le: Option<usize>,
-    extended: bool,
 }
 
 impl CommandApdu<'_> {
@@ -71,72 +71,6 @@ impl CommandApdu<'_> {
     }
 }
 
-fn parse_apdu(apdu: &[u8]) -> Result<CommandApdu<'_>, u16> {
-    if apdu.len() < 4 {
-        return Err(SW_WRONG_LENGTH);
-    }
-
-    let mut command = CommandApdu {
-        cla: apdu[0],
-        ins: apdu[1],
-        p1: apdu[2],
-        p2: apdu[3],
-        data: &[],
-        le: None,
-        extended: false,
-    };
-    if apdu.len() == 4 {
-        return Ok(command);
-    }
-
-    let length = apdu[4] as usize;
-    if length != 0 {
-        if apdu.len() == 5 {
-            command.le = Some(length);
-            return Ok(command);
-        }
-        if apdu.len() != 5 + length && apdu.len() != 6 + length {
-            return Err(SW_WRONG_LENGTH);
-        }
-        command.data = &apdu[5..5 + length];
-        if apdu.len() == 6 + length {
-            let le = apdu[5 + length] as usize;
-            command.le = Some(if le == 0 { 256 } else { le });
-        }
-        return Ok(command);
-    }
-
-    if apdu.len() == 5 {
-        command.le = Some(256);
-        return Ok(command);
-    }
-    if apdu.len() < 7 {
-        return Err(SW_WRONG_LENGTH);
-    }
-
-    command.extended = true;
-    let extended_length = u16::from_be_bytes([apdu[5], apdu[6]]) as usize;
-    if apdu.len() == 7 {
-        command.le = Some(if extended_length == 0 {
-            65_536
-        } else {
-            extended_length
-        });
-        return Ok(command);
-    }
-    if extended_length == 0
-        || (apdu.len() != 7 + extended_length && apdu.len() != 9 + extended_length)
-    {
-        return Err(SW_WRONG_LENGTH);
-    }
-    command.data = &apdu[7..7 + extended_length];
-    if apdu.len() == 9 + extended_length {
-        let offset = 7 + extended_length;
-        let le = u16::from_be_bytes([apdu[offset], apdu[offset + 1]]) as usize;
-        command.le = Some(if le == 0 { 65_536 } else { le });
-    }
-    Ok(command)
-}
 
 /// Bounded FIDO APDU frontend shared by NFC and CCID; not a peripheral driver.
 pub struct FidoApduFrontend {
@@ -154,6 +88,7 @@ pub struct FidoApduFrontend {
     response_offset: usize,
 }
 
+
 pub type NfcApduFrontend = FidoApduFrontend;
 
 impl FidoApduFrontend {
@@ -161,8 +96,29 @@ impl FidoApduFrontend {
         Self::with_ingress(IngressId::new(IngressKind::Nfc, instance))
     }
 
-    pub(crate) const fn new_ccid(instance: u8) -> Self {
+    pub const fn new_ccid(instance: u8) -> Self {
         Self::with_ingress(IngressId::new(IngressKind::UsbCcid, instance))
+    }
+
+
+
+    pub fn init_ccid_in_place(destination: &mut core::mem::MaybeUninit<Self>, instance: u8) -> &mut Self {
+        let pointer = destination.as_mut_ptr();
+        unsafe {
+            core::ptr::addr_of_mut!((*pointer).ingress).write(IngressId::new(IngressKind::UsbCcid, instance));
+            core::ptr::addr_of_mut!((*pointer).selected).write(false);
+            core::ptr::addr_of_mut!((*pointer).request).write_bytes(0, 1);
+            core::ptr::addr_of_mut!((*pointer).request_len).write(0);
+            core::ptr::addr_of_mut!((*pointer).chaining).write(false);
+            core::ptr::addr_of_mut!((*pointer).pending).write(false);
+            core::ptr::addr_of_mut!((*pointer).cancelling).write(false);
+            core::ptr::addr_of_mut!((*pointer).use_get_response).write(false);
+            core::ptr::addr_of_mut!((*pointer).response_encoding).write(ResponseEncoding::Short { le: 256 });
+            core::ptr::addr_of_mut!((*pointer).response).write_bytes(0, 1);
+            core::ptr::addr_of_mut!((*pointer).response_len).write(0);
+            core::ptr::addr_of_mut!((*pointer).response_offset).write(0);
+            destination.assume_init_mut()
+        }
     }
 
     const fn with_ingress(ingress: IngressId) -> Self {
@@ -193,6 +149,22 @@ impl FidoApduFrontend {
     pub fn owns_pending<T: TrustedBackend>(&self, arbiter: &IngressArbiter<T>) -> bool {
         arbiter.is_owned_by(self.ingress)
     }
+
+
+
+
+    pub fn handle_short_apdu<'a, T: TrustedBackend>(
+        &'a mut self,
+        arbiter: &mut IngressArbiter<T>,
+        apdu: &[u8],
+    ) -> NfcApduOutcome<'a> {
+        if matches!(parse_apdu(apdu), Ok(command) if command.extended) {
+            self.clear_request();
+            return self.empty_reply(SW_WRONG_LENGTH);
+        }
+        self.handle_apdu(arbiter, apdu)
+    }
+
 
     pub fn handle_apdu<'a, T: TrustedBackend>(
         &'a mut self,
@@ -228,6 +200,7 @@ impl FidoApduFrontend {
         }
     }
 
+
     pub fn poll_deferred<'a, T: TrustedBackend>(
         &'a mut self,
         arbiter: &mut IngressArbiter<T>,
@@ -253,6 +226,9 @@ impl FidoApduFrontend {
         }
     }
 
+
+
+
     pub fn poll_cancel<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) -> bool {
         if !self.cancelling {
             return !arbiter.is_owned_by(self.ingress);
@@ -265,6 +241,7 @@ impl FidoApduFrontend {
         false
     }
 
+
     /// Clears protocol state, not payload bytes; poll_cancel settles deferred backend cancellation.
     pub fn disconnect<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) {
         if arbiter.is_owned_by(self.ingress) {
@@ -276,6 +253,9 @@ impl FidoApduFrontend {
         self.clear_request();
         self.clear_response();
     }
+
+
+
 
     pub(crate) fn cancel_exchange<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) {
         if arbiter.is_owned_by(self.ingress) {

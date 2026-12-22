@@ -31,3 +31,9 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+The PIV and OpenPGP Card builds use `ch32v203_card` in separate ECC profiles.
+The managed USB FIDO build also supports a cooperative trusted worker.
+Use the matching flash layout for each profile.

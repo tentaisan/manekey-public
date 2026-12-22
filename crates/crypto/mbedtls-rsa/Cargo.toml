@@ -1,0 +1,43 @@
+[package]
+name = "manekey-mbedtls-rsa"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+arm-general-registers-only = []
+cooperative-keygen = []
+cooperative-provider = ["cooperative-keygen"]
+experimental-exp-mod-core = []
+experimental-external-modexp = []
+experimental-external-keygen = ["limit-rsa-2048"]
+limit-rsa-2048 = []
+experimental-restartable-exp = ["manekey/restartable-rsa-keygen"]
+experimental-private-embedded = ["experimental-restartable-exp", "manekey/restartable-rsa-private", "manekey/openpgp-restartable-embedded-experimental", "manekey/piv-restartable-embedded-experimental"]
+size-optimized = []
+speed-optimized = []
+speed-core-optimized = []
+experimental-cortex-m33-dsp = []
+namespace-platform-memory = []
+
+[dependencies.manekey]
+path = "../../.."
+default-features = false
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+features = ["alloc"]
+
+[build-dependencies]
+cc = "1"
+
+[build-dependencies.sha2]
+version = "0.11"
+default-features = false

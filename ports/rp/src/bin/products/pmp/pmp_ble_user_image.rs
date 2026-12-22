@@ -8,6 +8,23 @@
  * Modified for descriptor-backed PIO, checked ecalls, shared ingress and monitor timer generations.
  */
 
+
+
+
+
+
+
+#[cfg(all(
+    feature = "riscv-pmp-ble-user-3ap-link-experiment",
+    any(
+        feature = "riscv-pmp-ble-user-dma-backend",
+        any()                                       ,
+        any()                                          ,
+        feature = "riscv-dual-core-runtime"
+    )
+))]
+compile_error!("PMP BLE 3AP link analysis requires the single-hart polling transport");
+
 use core::arch::global_asm;
 #[cfg(feature = "riscv-pmp-ble-user-timer-runtime")]
 use core::cell::RefCell;
@@ -90,6 +107,14 @@ use manekey::transport::ble::{
     notification_fragment_vec,
 };
 
+
+
+
+
+
+
+
+
 use manekey_rp::platform::rp2350::{
     pmp::PMP_BLE_SHARED_ABI_BASE,
     pmp_cyw43_gpio::{PmpCyw43GpioPin, RiscvPmpCyw43GpioGateway},
@@ -126,6 +151,15 @@ const MAX_NOTIFY_FRAGMENTS: usize = 20;
 ))]
 
 const MAX_NOTIFY_FRAGMENTS: usize = 66;
+
+
+
+
+
+
+
+
+
 
 #[cfg(feature = "riscv-pmp-ble-user-fido-runtime")]
 type NotifySink = BleFidoFragmentQueue<MAX_NOTIFY_FRAGMENTS, BLE_PACKET_LEN>;
@@ -223,7 +257,27 @@ const BLE_INGRESS: IngressId = IngressId::new(IngressKind::Ble, 0);
 #[cfg(feature = "riscv-pmp-ble-user-multi-transport-ml-dsa-experimental")]
 const USB_TRUSTED_POLL_INTERVAL_MS: u8 = 100;
 #[cfg(feature = "riscv-pmp-ble-user-multi-transport-ml-dsa-experimental")]
-static MULTI_ARBITER: Mutex<RefCell<Option<IngressArbiter<RiscvPmpEcallBackend>>>> =
+#[cfg(not(feature = "riscv-pmp-ble-user-3ap-link-experiment"))]
+type MultiBackend = RiscvPmpEcallBackend;
+#[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+type MultiBackend =
+    manekey::frontend::ingress::external_apdu::FidoGate<'static, RiscvPmpEcallBackend>;
+#[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+static APDU_RESERVED: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+struct PmpManagementTransport(
+    RefCell<&'static mut manekey::boundary::riscv_ecall::RiscvPmpManagementWorkspace>,
+);
+#[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+impl manekey_platform_support::composite_maintenance::ManagementTransport
+    for PmpManagementTransport
+{
+    fn exchange(&self, input: &[u8]) -> Option<[u8; 2]> {
+        self.0.try_borrow_mut().ok()?.exchange(input)
+    }
+}
+#[cfg(feature = "riscv-pmp-ble-user-multi-transport-ml-dsa-experimental")]
+static MULTI_ARBITER: Mutex<RefCell<Option<IngressArbiter<MultiBackend>>>> =
     Mutex::new(RefCell::new(None));
 
 #[cfg(feature = "riscv-pmp-ble-user-multi-transport-ml-dsa-experimental")]
@@ -356,6 +410,10 @@ struct PmpBleSingleHartCriticalSection;
 #[cfg(feature = "riscv-pmp-ble-user-single-hart-critical-section")]
 critical_section::set_impl!(PmpBleSingleHartCriticalSection);
 
+
+
+
+
 #[cfg(feature = "riscv-pmp-ble-user-single-hart-critical-section")]
 unsafe impl critical_section::Impl for PmpBleSingleHartCriticalSection {
     unsafe fn acquire() -> critical_section::RawRestoreState {
@@ -368,8 +426,21 @@ unsafe impl critical_section::Impl for PmpBleSingleHartCriticalSection {
     }
 }
 
+
+
+
+
+
+
+
+
+
 const DATA_MAGIC: u32 = 0x51e7_dada;
-#[cfg(any(any(), any(), feature = "riscv-pmp-ble-user-runner-runtime"))]
+#[cfg(any(
+    any()                                   ,
+    any()                                       ,
+    feature = "riscv-pmp-ble-user-runner-runtime"
+))]
 const TIMER0_TIMERAWL: *const u32 = 0x400b_0028 as *const u32;
 
 #[unsafe(link_section = ".data.pmp_user_probe")]
@@ -417,7 +488,12 @@ __pmp_user_entry:
 "#
 );
 
-#[cfg(any(any(), feature = "riscv-pmp-ble-user-runner-runtime", any(), any()))]
+#[cfg(any(
+    any()                                   ,
+    feature = "riscv-pmp-ble-user-runner-runtime",
+    any()                                          ,
+    any()
+))]
 global_asm!(
     r#"
     .section .text.pmp_user_spi_diag, "ax"
@@ -432,21 +508,62 @@ pmp_user_spi_diag_ecall:
 "#
 );
 
-#[cfg(any(any(), feature = "riscv-pmp-ble-user-runner-runtime", any(), any()))]
+#[cfg(any(
+    any()                                   ,
+    feature = "riscv-pmp-ble-user-runner-runtime",
+    any()                                          ,
+    any()
+))]
 unsafe extern "C" {
     fn pmp_user_spi_diag_ecall(ecall_id: u32, stage: u32, value: u32) -> u32;
 }
 
+#[cfg(feature = "riscv-pmp-ble-user-3ap-live-experiment")]
+#[unsafe(no_mangle)]
+static MANEKEY_PMP_BLE_3AP_USER_LIVE_EXPERIMENT: u32 = 0x4d4b_4558;
+
 #[unsafe(no_mangle)]
 /// Entry after matching monitor protection/handoff and linker data/BSS initialization; exclusively own U peripherals.
 extern "C" fn pmp_user_main() -> ! {
+    #[cfg(feature = "riscv-pmp-ble-user-3ap-live-experiment")]
+    unsafe {
+        core::ptr::read_volatile(&MANEKEY_PMP_BLE_3AP_USER_LIVE_EXPERIMENT);
+    }
+    #[cfg(all(
+        feature = "riscv-pmp-ble-user-3ap-link-experiment",
+        not(feature = "riscv-pmp-ble-user-3ap-live-experiment")
+    ))]
+    {
+
+        static LINK_ONLY: u32 = 0x4d4b_4c4f;
+        if unsafe { core::ptr::read_volatile(&LINK_ONLY) } == 0x4d4b_4c4f {
+            loop {
+                core::hint::spin_loop();
+            }
+        }
+    }
+
+
+
+
+
     #[cfg(feature = "riscv-pmp-ble-user-multi-transport-ml-dsa-experimental")]
     critical_section::with(|cs| {
-        *MULTI_ARBITER.borrow_ref_mut(cs) =
-            Some(IngressArbiter::new(RiscvPmpEcallBackend::manekey()));
+        let backend = RiscvPmpEcallBackend::manekey();
+        #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+        let backend =
+            manekey::frontend::ingress::external_apdu::FidoGate::new(backend, &APDU_RESERVED);
+        *MULTI_ARBITER.borrow_ref_mut(cs) = Some(IngressArbiter::new(backend));
     });
 
+
+
+
     let mut result = 1;
+
+
+
+
 
     unsafe {
         if core::ptr::read_volatile(&raw const USER_DATA_PROBE) == DATA_MAGIC {
@@ -470,7 +587,11 @@ extern "C" fn pmp_user_main() -> ! {
         let power = PmpCyw43GpioPin::power(RiscvPmpCyw43GpioGateway);
         #[cfg(not(feature = "riscv-pmp-ble-user-runner-runtime"))]
         let mut chip_select = PmpCyw43GpioPin::chip_select(RiscvPmpCyw43GpioGateway);
-        #[cfg(not(any(any(), any(), feature = "riscv-pmp-ble-user-runner-runtime")))]
+        #[cfg(not(any(
+            any()                                   ,
+            any()                                       ,
+            feature = "riscv-pmp-ble-user-runner-runtime"
+        )))]
         if power.set_high().is_ok()
             && power.set_low().is_ok()
             && chip_select.set_low().is_ok()
@@ -479,8 +600,25 @@ extern "C" fn pmp_user_main() -> ! {
             result |= 1 << 5;
         }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         #[cfg(feature = "riscv-pmp-ble-user-runner-runtime")]
         {
+
+
             result |= 1 << 5;
         }
         if let Ok(descriptor) = descriptor {
@@ -492,36 +630,99 @@ extern "C" fn pmp_user_main() -> ! {
                     result |= 1 << 6;
                 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
                 #[cfg(feature = "riscv-pmp-ble-user-runner-runtime")]
                 if result == BLE_SPLIT_ENTRY_EXPECTED_MASK {
+
+
                     #[cfg(not(feature = "riscv-pmp-ble-user-dma-irq-backend"))]
-                    let runner_ready = block_on(init_cyw43_runner_probe(power, backend));
+                    let runner_ready = {
+                        let future = core::pin::pin!(init_cyw43_runner_probe(power, backend));
+                        block_on(future)
+                    };
                     #[cfg(feature = "riscv-pmp-ble-user-dma-irq-backend")]
-                    let runner_ready = block_on(async {
-                        match embassy_futures::select::select(
-                            init_cyw43_runner_probe(power, backend),
-                            embassy_time::Timer::after(embassy_time::Duration::from_secs(10)),
-                        )
-                        .await
-                        {
-                            embassy_futures::select::Either::First(ready) => ready,
-                            embassy_futures::select::Either::Second(()) => false,
-                        }
-                    });
+                    let runner_ready = {
+                        let future = core::pin::pin!(async {
+                            match embassy_futures::select::select(
+                                init_cyw43_runner_probe(power, backend),
+                                embassy_time::Timer::after(embassy_time::Duration::from_secs(10)),
+                            )
+                            .await
+                            {
+                                embassy_futures::select::Either::First(ready) => ready,
+                                embassy_futures::select::Either::Second(()) => {
+                                    #[cfg(feature = "riscv-pmp-ble-user-diagnostics")]
+                                    diagnostics::report_dma_snapshot();
+                                    false
+                                }
+                            }
+                        });
+                        block_on(future)
+                    };
                     if runner_ready {
                         result |= 1 << 7;
+
+
+
+
 
                         #[cfg(feature = "riscv-pmp-ble-user-hci-runtime")]
                         {
                             result |= 1 << 8;
+
+
                         }
                     }
                 }
             }
         }
 
-        #[cfg(not(any(any(), any(), feature = "riscv-pmp-ble-user-runner-runtime", any())))]
+
+
+
+
+
+
+
+
+        #[cfg(not(any(
+            any()                                   ,
+            any()                                       ,
+            feature = "riscv-pmp-ble-user-runner-runtime",
+            any()
+        )))]
         let (terminal_result, terminal_expected) = (result, BLE_SPLIT_ENTRY_EXPECTED_MASK);
+
+
+
+
+
+
 
         #[cfg(all(
             feature = "riscv-pmp-ble-user-runner-runtime",
@@ -552,10 +753,8 @@ static BT_FW_BYTES: &cyw43_riscv::Aligned<cyw43_riscv::A4, [u8]> =
 static WIFI_CLM_BYTES: &cyw43_riscv::Aligned<cyw43_riscv::A4, [u8]> =
     &cyw43_riscv::Aligned(*cyw43_firmware_riscv::CYW43_43439A0_CLM);
 #[cfg(feature = "riscv-pmp-ble-user-runner-runtime")]
-static NVRAM_BYTES: &cyw43_riscv::Aligned<cyw43_riscv::A4, [u8]> = aligned_bytes!(env!(
-    "MANEKEY_CYW43_NVRAM_VERIFIED",
-    "Set MANEKEY_CYW43_NVRAM_FILE to the fixed upstream NVRAM file"
-));
+static NVRAM_BYTES: &cyw43_riscv::Aligned<cyw43_riscv::A4, [u8]> =
+    aligned_bytes!(env!("MANEKEY_CYW43_NVRAM_VERIFIED", "Set MANEKEY_CYW43_NVRAM_FILE to the fixed upstream NVRAM file"));
 
 #[cfg(feature = "riscv-pmp-ble-user-runner-runtime")]
 /// Product radio runner despite legacy name; initialize once with exclusive PIO/pins and monitor-owned fixed GPIO services.
@@ -568,6 +767,8 @@ async fn init_cyw43_runner_probe(
     let runtime =
         cyw43_riscv::new_with_bluetooth(state, power, spi, WIFI_FW_BYTES, BT_FW_BYTES, NVRAM_BYTES)
             .await;
+
+
     #[cfg(not(feature = "riscv-pmp-ble-user-hci-runtime"))]
     let _ = runtime;
     #[cfg(all(
@@ -599,6 +800,7 @@ async fn init_cyw43_runner_probe(
         #[cfg(not(feature = "riscv-pmp-ble-user-security"))]
         let address = Address::random([0xc1, 0x7a, 0xf1, 0xd0, 0x02, 0x42]);
 
+
         #[cfg(feature = "riscv-pmp-ble-user-security")]
         let address = Address::random([0xc1, 0x7a, 0xf1, 0xd0, 0x02, 0xd2]);
         let mut resources: HostResources<
@@ -615,10 +817,15 @@ async fn init_cyw43_runner_probe(
         let mut bond_store = PmpBleBondStore;
         #[cfg(not(feature = "riscv-pmp-ble-user-persistent-security"))]
         let mut bond_store = ();
+
+
+
         #[cfg(feature = "riscv-pmp-ble-user-persistent-security")]
         bond_store.load_bonds(|bond| {
             let _ = host.add_bond_information(stored_ble_bond_to_trouble(bond));
         });
+
+
         let mut ble_runner = host.runner();
         let mut peripheral = host.peripheral();
 
@@ -630,7 +837,11 @@ async fn init_cyw43_runner_probe(
                 }
             },
             async {
+
+
                 control.init(WIFI_CLM_BYTES).await;
+
+
                 #[cfg(not(feature = "riscv-pmp-ble-user-gatt-runtime"))]
                 {
                     let mut adv_data = [0; 31];
@@ -652,6 +863,7 @@ async fn init_cyw43_runner_probe(
                         )
                         .await
                         .unwrap();
+
 
                     core::future::pending::<()>().await;
                 }
@@ -760,6 +972,72 @@ async fn run_multi_internal() -> ! {
     }
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(feature = "riscv-pmp-ble-user-multi-transport-ml-dsa-experimental")]
 struct UsbEgress {
     cid: u32,
@@ -799,6 +1077,8 @@ impl UsbEgress {
 #[cfg(feature = "riscv-pmp-ble-user-multi-transport-ml-dsa-experimental")]
 /// Sole USB/DPRAM polling owner after monitor initialization; transport timeouts may discard responses.
 async fn run_multi_usb() -> ! {
+
+
     static USB_BUS: StaticCell<UsbBusAllocator<PmpUsbBus>> = StaticCell::new();
     static USB_HID: StaticCell<HIDClass<'static, PmpUsbBus>> = StaticCell::new();
     static USB_DEVICE: StaticCell<usb_device::device::UsbDevice<'static, PmpUsbBus>> =
@@ -836,8 +1116,41 @@ async fn run_multi_usb() -> ! {
     let mut report = [0u8; CTAPHID_REPORT_SIZE];
     let mut egress = UsbEgress::new();
     let mut trusted_poll_ticks = 0u8;
-    #[cfg(feature = "riscv-pmp-ble-user-ccid")]
+    #[cfg(all(
+        feature = "riscv-pmp-ble-user-ccid",
+        not(feature = "riscv-pmp-ble-user-3ap-link-experiment")
+    ))]
     let mut ccid_frontend = manekey::frontend::ccid::CcidFrontend::new(0);
+    #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+    let mut ccid_frontend = {
+        use manekey::boundary::riscv_ecall::{
+            RiscvPmpApduGate, RiscvPmpApduGateway, RiscvPmpApduWorkspace,
+        };
+        static WORKSPACE: StaticCell<RiscvPmpApduWorkspace> = StaticCell::new();
+        let workspace = WORKSPACE.init_with(RiscvPmpApduWorkspace::new);
+        let gateway = unsafe { RiscvPmpApduGateway::with_gate(RiscvPmpApduGate, workspace) };
+        let router =
+            manekey::frontend::ingress::external_apdu::ccid_three_app_router::<_, 4096>(gateway);
+        manekey::frontend::ccid::CcidFrontend::with_apdu(router)
+    };
+    #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+    let management = {
+        use manekey::boundary::riscv_ecall::RiscvPmpManagementWorkspace;
+        static WORKSPACE: StaticCell<RiscvPmpManagementWorkspace> = StaticCell::new();
+        let workspace = WORKSPACE.init_with(RiscvPmpManagementWorkspace::new);
+        manekey_platform_support::composite_maintenance::RemoteManagement::new(
+            PmpManagementTransport(RefCell::new(workspace)),
+        )
+    };
+    #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+    let mut management_usb =
+        manekey_platform_support::maintenance_polling_usb::UsbHandler::new(&management);
+    #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+    let mut management_ticks = 0u8;
+    #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+    let mut usb_configured = false;
+    #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+    let mut bootstrap_pending = true;
     #[cfg(feature = "riscv-pmp-ble-user-ccid")]
     let mut ccid_assembler = manekey::transport::usb::ccid_bulk::CcidBulkAssembler::<
         { manekey::frontend::ccid::CCID_RESPONSE_MAX },
@@ -849,10 +1162,49 @@ async fn run_multi_usb() -> ! {
 
     loop {
         let mut has_response = false;
-        #[cfg(feature = "riscv-pmp-ble-user-ccid")]
+        #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+        let usb_event = usb_dev.poll(&mut [
+            hid as &mut dyn UsbClass<PmpUsbBus>,
+            ccid,
+            &mut management_usb,
+        ]);
+        #[cfg(all(
+            feature = "riscv-pmp-ble-user-ccid",
+            not(feature = "riscv-pmp-ble-user-3ap-link-experiment")
+        ))]
         let usb_event = usb_dev.poll(&mut [hid as &mut dyn UsbClass<PmpUsbBus>, ccid]);
         #[cfg(not(feature = "riscv-pmp-ble-user-ccid"))]
         let usb_event = usb_dev.poll(&mut [hid as &mut dyn UsbClass<PmpUsbBus>]);
+        #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+        let disconnected = {
+            let configured = usb_dev.state() == usb_device::device::UsbDeviceState::Configured;
+            let disconnected = usb_configured && !configured;
+            usb_configured = configured;
+            if disconnected {
+                management_usb.disconnect();
+            }
+            disconnected
+        };
+        #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+        {
+            if bootstrap_pending {
+                use manekey::boundary::riscv_pmp::{
+                    BOOTSTRAP_POLL_ECALL_ID, BOOTSTRAP_POLL_READY, BOOTSTRAP_POLL_WAITING,
+                };
+                match frontend_io_ecall(BOOTSTRAP_POLL_ECALL_ID, 0, 0) {
+                    BOOTSTRAP_POLL_READY => bootstrap_pending = false,
+                    BOOTSTRAP_POLL_WAITING => {}
+                    _ => loop {
+                        core::hint::spin_loop();
+                    },
+                }
+            }
+            management_ticks = management_ticks.saturating_add(1);
+            if management_ticks >= 5 {
+                management_ticks = 0;
+                let _ = management.call(&[3]);
+            }
+        }
         if usb_event && let Ok(CTAPHID_REPORT_SIZE) = hid.pull_raw_output(&mut report) {
             has_response = critical_section::with(|cs| {
                 let mut slot = MULTI_ARBITER.borrow_ref_mut(cs);
@@ -869,7 +1221,11 @@ async fn run_multi_usb() -> ! {
 
         #[cfg(feature = "riscv-pmp-ble-user-ccid")]
         {
-            if ccid.take_reset() {
+            #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+            let ccid_reset = ccid.take_reset() || disconnected;
+            #[cfg(not(feature = "riscv-pmp-ble-user-3ap-link-experiment"))]
+            let ccid_reset = ccid.take_reset();
+            if ccid_reset {
                 critical_section::with(|cs| {
                     ccid_frontend.disconnect(MULTI_ARBITER.borrow_ref_mut(cs).as_mut().unwrap())
                 });
@@ -954,7 +1310,16 @@ async fn run_multi_usb() -> ! {
                     match hid.push_raw_input(&packet) {
                         Ok(_) => break,
                         Err(usb_device::UsbError::WouldBlock) => {
-                            #[cfg(feature = "riscv-pmp-ble-user-ccid")]
+                            #[cfg(feature = "riscv-pmp-ble-user-3ap-link-experiment")]
+                            usb_dev.poll(&mut [
+                                hid as &mut dyn UsbClass<PmpUsbBus>,
+                                ccid,
+                                &mut management_usb,
+                            ]);
+                            #[cfg(all(
+                                feature = "riscv-pmp-ble-user-ccid",
+                                not(feature = "riscv-pmp-ble-user-3ap-link-experiment")
+                            ))]
                             usb_dev.poll(&mut [hid as &mut dyn UsbClass<PmpUsbBus>, ccid]);
                             #[cfg(not(feature = "riscv-pmp-ble-user-ccid"))]
                             usb_dev.poll(&mut [hid as &mut dyn UsbClass<PmpUsbBus>]);
@@ -1020,6 +1385,7 @@ async fn run_gatt<'values, C: Controller, B: BleBondStore>(
             .await
             .unwrap();
 
+
         let connection = advertiser
             .accept()
             .await
@@ -1035,6 +1401,12 @@ async fn run_gatt<'values, C: Controller, B: BleBondStore>(
             embassy_time::Timer::after_millis(30).await;
             continue;
         }
+
+
+
+
+
+
 
         #[cfg(feature = "riscv-pmp-ble-user-fido-runtime")]
         let _ = run_gatt_fido_connection(
@@ -1057,12 +1429,31 @@ async fn flush_fido_notifications<P: PacketPool>(
     status: &Characteristic<heapless::Vec<u8, BLE_PACKET_LEN>>,
     sink: &mut NotifySink,
 ) {
+
+
     for fragment in sink.fragments() {
         if let Ok(value) = notification_fragment_vec::<BLE_PACKET_LEN>(fragment)
             && status.notify(connection, &value, false).await.is_ok()
-        {}
+        {
+
+
+
+
+
+
+        }
     }
     sink.clear();
+
+
+
+
+
+
+
+
+
+
 }
 
 #[cfg(feature = "riscv-pmp-ble-user-fido-runtime")]
@@ -1169,6 +1560,52 @@ async fn run_gatt_fido_connection<C: Controller, P: PacketPool, B: BleBondStore>
     }
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(all(
     feature = "riscv-pmp-ble-user-runner-runtime",
     not(feature = "riscv-pmp-ble-user-timer-runtime")
@@ -1219,7 +1656,21 @@ impl Driver for BoundaryUserTimerDriver {
     }
 
     fn schedule_wake(&self, at: u64, waker: &Waker) {
+
+
+
+
+
+
+
         critical_section::with(|cs| {
+
+
+
+
+
+
+
             let mut queue = self.queue.borrow(cs).borrow_mut();
             if queue.schedule_wake(at, waker) {
                 let next = queue.next_expiration(self.now());
@@ -1284,11 +1735,24 @@ fn timer_gateway(id: u32, arg0: u32, arg1: u32) -> u32 {
 #[cfg(feature = "riscv-pmp-ble-user-runner-runtime")]
 fn timer_now() -> u64 {
     const TIMER0_TIMERAWH: *const u32 = 0x400b_002c as *const u32;
+
+
+
+
+
+
+
+
+
     loop {
         let high = unsafe { TIMER0_TIMERAWH.read_volatile() };
         let low = unsafe { TIMER0_TIMERAWL.read_volatile() };
         let high_again = unsafe { TIMER0_TIMERAWH.read_volatile() };
         if high == high_again {
+
+
+
+
             return (u64::from(high) << 32) | u64::from(low);
         }
     }
@@ -1302,8 +1766,7 @@ static DMA_IRQ_GENERATION: AtomicU32 = AtomicU32::new(0);
 
 #[cfg(feature = "riscv-pmp-ble-user-runner-runtime")]
 /// Non-reentrant single U-hart executor with one root future; use the matching monitor timer/IRQ generation ABI.
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = core::pin::pin!(future);
+fn block_on<F: Future>(mut future: Pin<&mut F>) -> F::Output {
     let waker = unsafe { Waker::from_raw(block_on_raw_waker()) };
     let mut context = Context::from_waker(&waker);
     #[cfg(feature = "riscv-pmp-ble-user-timer-runtime")]
@@ -1325,9 +1788,14 @@ fn block_on<F: Future>(future: F) -> F::Output {
             #[cfg(feature = "riscv-pmp-ble-user-dma-irq-backend")]
             service_dma_monitor_event();
 
+
+
             if !BLOCK_ON_READY.load(Ordering::Acquire) {
                 unsafe { core::arch::asm!("wfi", options(nomem, nostack)) };
-                if USER_TIME_DRIVER.service_monitor_event() {}
+                if USER_TIME_DRIVER.service_monitor_event() {
+
+
+                }
                 #[cfg(feature = "riscv-pmp-ble-user-dma-irq-backend")]
                 service_dma_monitor_event();
             }
@@ -1361,8 +1829,25 @@ static BLOCK_ON_WAKER_VTABLE: RawWakerVTable = RawWakerVTable::new(
     |_| {},
 );
 
+
+
+
+
+
+
+
+
+
+
+
+
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
+
+
+
+
+
     loop {
         core::hint::spin_loop();
     }

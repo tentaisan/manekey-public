@@ -18,7 +18,18 @@ compile_error!("TrustZone user-presence providers are mutually exclusive");
 #[cfg(all(feature = "rp-internal-uart", feature = "up-gpio15"))]
 compile_error!("NS UART delegates IO_BANK0; use Secure BOOTSEL, not IO_BANK0 GPIO15 presence");
 
+
+
+
+
 use core::cell::RefCell;
+
+
+
+
+
+
+
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -35,6 +46,15 @@ use manekey::boundary::ble_bond_gateway;
 use manekey::ctaphid::entropy::HmacDrbgEntropy;
 #[cfg(feature = "trusted-boundary-ml-dsa-fips204-experimental")]
 use manekey::ctaphid::key_store::AdditionalSignaturePrivateKeyStore;
+
+
+
+
+
+
+
+
+
 
 use manekey::ctaphid::pin_uv_auth::{
     JournaledPinUvAuthStorage, PinUvAuthTokenClock, StoredPinUvAuthProvider,
@@ -69,6 +89,16 @@ use manekey_rp::platform::rp2350::entropy::Rp2350Trng;
 use panic_probe as _;
 use static_cell::StaticCell;
 
+
+
+
+
+
+
+
+
+
+
 bind_interrupts!(struct SecureIrqs {
     TRNG_IRQ => embassy_rp::trng::InterruptHandler<peripherals::TRNG>;
 });
@@ -90,6 +120,18 @@ impl PinUvAuthTokenClock for SecureTokenClock {
         Instant::now().as_millis()
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[cfg(not(feature = "trusted-boundary-ml-dsa-fips204-experimental"))]
 type SecurePrivateKeyStore = SecureClassicalPrivateKeyStore;
@@ -119,6 +161,7 @@ struct SecurePresenceObserver;
 #[cfg(feature = "trustzone-cyw43-ui")]
 impl manekey::presence::PresenceObserver for SecurePresenceObserver {
     fn on_presence_event(&mut self, event: manekey::presence::PresenceEvent) {
+
         unsafe {
             core::ptr::write_volatile(
                 layout::PRESENCE_UI_HINT_ADDRESS as *mut u32,
@@ -148,6 +191,7 @@ type SecureDispatcher = TrustedDispatcher<
 static DISPATCHER: StaticCell<SecureDispatcher> = StaticCell::new();
 static mut DISPATCHER_PTR: *mut SecureDispatcher = core::ptr::null_mut();
 
+
 static GATEWAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 struct SecureGatewayLease;
@@ -169,6 +213,17 @@ impl Drop for SecureGatewayLease {
 #[cfg(feature = "trustzone-usb-ble-secure-experimental")]
 static mut BLE_BOND_STORE_PTR: *mut SharedBleBondFlashStorage<'static> = core::ptr::null_mut();
 
+
+
+
+
+
+
+
+
+
+
+
 fn fault_wait() -> ! {
     loop {
         #[cfg(feature = "trustzone-usb-ble-secure-experimental")]
@@ -180,16 +235,25 @@ fn fault_wait() -> ! {
 
 #[exception]
 fn SecureFault() {
+
+
     fault_wait()
 }
 #[exception]
 fn BusFault() {
+
+
     fault_wait()
 }
 #[exception]
 unsafe fn HardFault(_frame: &cortex_m_rt::ExceptionFrame) -> ! {
+
+
     fault_wait()
 }
+
+
+
 
 macro_rules! gateway_entry_trace {
     () => {
@@ -280,6 +344,15 @@ unsafe extern "C" fn tz_gateway_probe_dispatch(descriptor_ptr: u32) -> u32 {
     };
     let status = unsafe { arm_trustzone::dispatch_trusted_call(descriptor_ptr, dispatcher) };
 
+
+
+
+
+
+
+
+
+
     status
 }
 
@@ -290,7 +363,7 @@ unsafe extern "C" fn tz_gateway_probe_dispatch(descriptor_ptr: u32) -> u32 {
 /// Both gateways share an exclusive lease; other Flash users must use the same serialization policy.
 unsafe extern "C" fn tz_ble_bond_gateway_dispatch(operation: u32, buffer_ptr: u32) -> u32 {
     use cortex_m::cmse::{AccessType, TestTarget};
-    use manekey::transport::ble::{BLE_BOND_RECORD_LEN, BleBondStore, StoredBleBond};
+    use manekey::transport::ble::{BLE_BOND_RECORD_LEN, BleBondStore};
 
     let Some(_lease) = SecureGatewayLease::try_acquire() else {
         return ble_bond_gateway::STATUS_FAILED;
@@ -329,12 +402,11 @@ unsafe extern "C" fn tz_ble_bond_gateway_dispatch(operation: u32, buffer_ptr: u3
     }
 
     if operation == ble_bond_gateway::OP_LOAD {
-        let mut found = None;
-        store.load_bonds(|bond| found = Some(bond));
-        let Some(bond) = found else {
-            return ble_bond_gateway::STATUS_NOT_FOUND;
-        };
-        let encoded = bond.encode();
+        let mut encoded = [0u8; BLE_BOND_RECORD_LEN];
+        let status = ble_bond_gateway::load_record(store, &mut encoded);
+        if status != ble_bond_gateway::STATUS_OK {
+            return status;
+        }
         unsafe {
             core::ptr::copy_nonoverlapping(encoded.as_ptr(), buffer_ptr as *mut u8, encoded.len())
         };
@@ -348,14 +420,7 @@ unsafe extern "C" fn tz_ble_bond_gateway_dispatch(operation: u32, buffer_ptr: u3
                 encoded.len(),
             )
         };
-        let Some(bond) = StoredBleBond::decode(&encoded) else {
-            return ble_bond_gateway::STATUS_INVALID;
-        };
-        if bond.is_bonded && store.store_bond(bond) {
-            ble_bond_gateway::STATUS_OK
-        } else {
-            ble_bond_gateway::STATUS_FAILED
-        }
+        ble_bond_gateway::store_record(store, &encoded)
     }
 }
 
@@ -374,15 +439,25 @@ static RP2350_IMAGE_DEF: embassy_rp::block::Block<3> = {
     ])
 };
 
+
 #[entry]
 /// Secure startup only with matching split-image linker layout and reserved journals.
 /// Complete gateway/peripheral/IRQ attribution before NS handoff; fixed-ID keys are insecure legacy options.
 fn main() -> ! {
+
+
+
+
+
+
+
+
     let p = embassy_rp::init(Default::default());
     #[cfg(feature = "rp-internal-uart")]
     {
         let mut config = embassy_rp::uart::Config::default();
         config.baudrate = 115_200;
+
 
         core::mem::forget(embassy_rp::uart::Uart::new_blocking(
             p.UART0, p.PIN_0, p.PIN_1, config,
@@ -404,6 +479,7 @@ fn main() -> ! {
     assert!(unsafe { manekey_rp::platform::rp2350::crypto::sha256_known_answers() });
     let pin_uv_auth = StoredPinUvAuthProvider::new_with_crypto_and_clock(
         JournaledPinUvAuthStorage::new(SharedPinUvAuthFlashStorage::new(flash)),
+
         unsafe { manekey_rp::platform::rp2350::crypto::client_pin_crypto() },
         SecureTokenClock,
     );
@@ -421,7 +497,23 @@ fn main() -> ! {
     #[allow(unused_mut)]
     let mut entropy = HmacDrbgEntropy::new(trng).expect("seed Secure HMAC-DRBG from RP2350 TRNG");
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     #[cfg(all())]
+
     let key_store = unsafe {
         manekey_rp::platform::rp2350::key_store::open_classical(
             manekey_rp::platform::rp2350::managed_flash::SharedManagedKeyFlashStorage::new(flash),
@@ -468,23 +560,35 @@ fn main() -> ! {
     core.SCB.enable(Exception::SecureFault);
     core.SCB.enable(Exception::BusFault);
 
+
     arm_security::grant_arm_fpu_to_nonsecure();
 
     unsafe {
+
+
         #[cfg(feature = "trustzone-cyw43-ui")]
         core::ptr::write_volatile(layout::PRESENCE_UI_HINT_ADDRESS as *mut u32, 0);
         let vector = arm_security::read_nonsecure_vector();
 
+
         arm_security::configure_rp2350_memory_access();
+
+
+
+
+
 
         arm_security::grant_rp2350_usb_to_nonsecure();
 
+
         arm_security::grant_rp2350_timer0_alarm0_to_nonsecure();
+
 
         #[cfg(feature = "trustzone-usb-ble-secure-experimental")]
         arm_security::grant_rp2350_cyw43_to_nonsecure();
         #[cfg(feature = "rp-internal-uart")]
         arm_security::grant_rp2350_uart0_to_nonsecure();
+
 
         arm_security::handoff_arm_nonsecure(&mut core.SAU, vector)
     }

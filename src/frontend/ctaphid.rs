@@ -1,3 +1,10 @@
+
+
+
+
+
+
+
 use crate::{
     ctaphid::{
         CtaphidProtocol,
@@ -9,8 +16,10 @@ use crate::{
     frontend::ingress::{IngressArbiter, IngressId},
 };
 
+
 pub const MAX_CTAPHID_RESPONSE_REPORTS: usize =
     1 + (MAX_MESSAGE_SIZE - INIT_PAYLOAD_SIZE).div_ceil(CONT_PAYLOAD_SIZE);
+
 
 /// Connection-local HID protocol and copied egress; callers serialize access and drain reports.
 pub struct CtaphidReportFrontend {
@@ -20,6 +29,11 @@ pub struct CtaphidReportFrontend {
 }
 
 impl CtaphidReportFrontend {
+
+    pub fn needs_poll(&self) -> bool {
+        self.settling_link_loss || self.protocol.has_pending_transaction()
+            || self.current_report().is_some()
+    }
     pub const fn new() -> Self {
         Self {
             protocol: CtaphidProtocol::new(),
@@ -27,6 +41,7 @@ impl CtaphidReportFrontend {
             settling_link_loss: false,
         }
     }
+
 
     pub fn handle_report<T: TrustedBackend>(
         &mut self,
@@ -42,7 +57,10 @@ impl CtaphidReportFrontend {
         );
     }
 
+
     pub fn poll<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>, ingress: IngressId) {
+
+
         if self.current_report().is_some() {
             return;
         }
@@ -62,13 +80,41 @@ impl CtaphidReportFrontend {
         self.egress.advance();
     }
 
+
+
+    pub fn service_turn<T: TrustedBackend>(
+        &mut self,
+        arbiter: &mut IngressArbiter<T>,
+        ingress: IngressId,
+        report: &mut [u8; REPORT_SIZE],
+        last_poll: &mut u32,
+        mut receive: impl FnMut(&mut [u8; REPORT_SIZE]) -> bool,
+        mut now: impl FnMut() -> u32,
+        mut send: impl FnMut(&[u8; REPORT_SIZE]) -> bool,
+    ) {
+        if self.current_report().is_none() && receive(report) {
+            self.handle_report(arbiter, ingress, *report);
+        }
+        let current = now();
+        if self.current_report().is_none() && current.wrapping_sub(*last_poll) >= 100 {
+            self.poll(arbiter, ingress);
+            *last_poll = current;
+        }
+        if let Some(queued) = self.current_report() {
+            if send(queued) {
+                self.advance_report();
+            }
+        }
+    }
+
+
     /// Discards link state and requests cancellation; continue polling until cancellation settles.
     pub fn on_link_lost<T: TrustedBackend>(
         &mut self,
         arbiter: &mut IngressArbiter<T>,
         ingress: IngressId,
     ) {
-        self.protocol = CtaphidProtocol::new();
+        self.protocol.reset();
         self.egress.clear();
         self.settling_link_loss = arbiter.is_owned_by(ingress);
         let _ = arbiter.cancel(ingress);
@@ -81,6 +127,8 @@ impl CtaphidReportFrontend {
         ingress: IngressId,
     ) -> bool {
         if self.settling_link_loss {
+
+
             if arbiter.is_owned_by(ingress) {
                 let _ = arbiter.poll(ingress);
             }

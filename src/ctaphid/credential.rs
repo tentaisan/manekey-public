@@ -1,9 +1,21 @@
+
+
+
+
+
+
+
+
+
+
+
 use crate::ctaphid::{
     crypto,
     entropy::EntropySource,
     key_store::{KEY_MATERIAL_LEN as KEY_STORE_MATERIAL_LEN, PrivateKeyStore},
-    storage::{MAX_RECORDS, Storage, StorageBackend},
+    storage::{MAX_RECORDS, Storage, StorageBackend, StorageError},
 };
+
 
 pub const CREDENTIAL_ID_LEN: usize = 16;
 
@@ -31,24 +43,50 @@ pub(crate) const V6_RECORD_LEN: usize = V5_RECORD_LEN + 1 + CRED_BLOB_MAX_LEN;
 
 pub const RECORD_LEN: usize = V6_RECORD_LEN + 1;
 
+
+
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CredentialAlgorithm {
     Es256,
     MlDsa44,
+    Ed25519,
+    Rs256,
+    MlDsa65,
+    MlDsa87,
 }
 
 impl CredentialAlgorithm {
-    pub const fn cose_algorithm(self) -> i8 {
+    pub const ALL: [Self; 6] = [
+        Self::Es256,
+        Self::MlDsa44,
+        Self::Ed25519,
+        Self::Rs256,
+        Self::MlDsa65,
+        Self::MlDsa87,
+    ];
+
+    pub const fn cose_algorithm(self) -> i32 {
         match self {
             Self::Es256 => -7,
             Self::MlDsa44 => -48,
+            Self::Ed25519 => -8,
+            Self::Rs256 => -257,
+            Self::MlDsa65 => -49,
+            Self::MlDsa87 => -50,
         }
     }
+
 
     pub const fn from_cose_algorithm(value: i64) -> Option<Self> {
         match value {
             -7 => Some(Self::Es256),
             -48 => Some(Self::MlDsa44),
+            -8 => Some(Self::Ed25519),
+            -257 => Some(Self::Rs256),
+            -49 => Some(Self::MlDsa65),
+            -50 => Some(Self::MlDsa87),
             _ => None,
         }
     }
@@ -57,6 +95,10 @@ impl CredentialAlgorithm {
         match self {
             Self::Es256 => 1,
             Self::MlDsa44 => 2,
+            Self::Ed25519 => 3,
+            Self::Rs256 => 4,
+            Self::MlDsa65 => 5,
+            Self::MlDsa87 => 6,
         }
     }
 
@@ -64,13 +106,22 @@ impl CredentialAlgorithm {
         match value {
             1 => Some(Self::Es256),
             2 => Some(Self::MlDsa44),
+            3 => Some(Self::Ed25519),
+            4 => Some(Self::Rs256),
+            5 => Some(Self::MlDsa65),
+            6 => Some(Self::MlDsa87),
             _ => None,
         }
     }
 }
 
+
+
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CredentialProtection {
+
     UserVerificationOptional = 1,
 
     UserVerificationOptionalWithCredentialIdList = 2,
@@ -79,6 +130,7 @@ pub enum CredentialProtection {
 }
 
 impl CredentialProtection {
+
     pub const fn from_ctap_value(value: u64) -> Option<Self> {
         match value {
             1 => Some(Self::UserVerificationOptional),
@@ -88,18 +140,24 @@ impl CredentialProtection {
         }
     }
 
+
     pub const fn ctap_value(self) -> u8 {
         self as u8
     }
 }
 
+
+
+
 const MAGIC: [u8; 4] = *b"FDC5";
 const V6_MAGIC: [u8; 4] = *b"FDC4";
 const V5_MAGIC: [u8; 4] = *b"FDC3";
 
+
 #[derive(Clone, Copy)]
 /// Contains sensitive key material and user data; Copy duplicates it and drop does not erase it.
 pub struct Credential {
+
     pub id: [u8; CREDENTIAL_ID_LEN],
 
     pub algorithm: CredentialAlgorithm,
@@ -129,9 +187,11 @@ pub struct Credential {
     pub sign_count: u32,
 }
 
+
 #[derive(Clone, Copy)]
 /// Plaintext record codec; storage adapters supply confidentiality, integrity and rollback policy.
 pub struct CredentialRecord {
+
     pub rp_id_hash: [u8; RP_ID_HASH_LEN],
 
     pub rp_id: [u8; RP_ID_MAX_LEN],
@@ -141,8 +201,10 @@ pub struct CredentialRecord {
     pub credential: Credential,
 }
 
+
 #[derive(Clone, Copy)]
 pub struct ResidentRp {
+
     pub rp_id_hash: [u8; RP_ID_HASH_LEN],
 
     pub rp_id: [u8; RP_ID_MAX_LEN],
@@ -151,6 +213,7 @@ pub struct ResidentRp {
 }
 
 impl ResidentRp {
+
     pub const fn empty() -> Self {
         Self {
             rp_id_hash: [0; RP_ID_HASH_LEN],
@@ -162,6 +225,7 @@ impl ResidentRp {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CredentialError {
+
     KeyGenerationFailed,
 
     InvalidInput,
@@ -245,6 +309,12 @@ fn credential_id_is_in_use<B: StorageBackend>(
     false
 }
 
+
+
+
+
+
+
 pub fn find_record_by_id<B: StorageBackend>(
     storage: &mut Storage<B>,
     credential_id: &[u8; CREDENTIAL_ID_LEN],
@@ -262,6 +332,10 @@ pub fn find_record_by_id<B: StorageBackend>(
     None
 }
 
+
+
+
+
 /// Deletes the journal record only; resource-owning key stores require separate key release.
 pub fn delete_by_id<B: StorageBackend>(
     storage: &mut Storage<B>,
@@ -275,6 +349,12 @@ pub fn delete_by_id<B: StorageBackend>(
         .delete_record(index)
         .map_err(|_| CredentialError::StorageFailed)
 }
+
+
+
+
+
+
 
 pub fn update_user_by_id<B: StorageBackend>(
     storage: &mut Storage<B>,
@@ -312,6 +392,7 @@ pub fn update_user_by_id<B: StorageBackend>(
     Ok(true)
 }
 
+
 pub fn create_with_key_store<B: StorageBackend, K: PrivateKeyStore, E: EntropySource>(
     storage: &mut Storage<B>,
     key_store: &mut K,
@@ -338,6 +419,7 @@ pub fn create_with_key_store<B: StorageBackend, K: PrivateKeyStore, E: EntropySo
         None,
     )
 }
+
 
 pub fn create_with_key_store_and_cred_blob<
     B: StorageBackend,
@@ -372,6 +454,9 @@ pub fn create_with_key_store_and_cred_blob<
     )
 }
 
+
+
+#[cfg_attr(feature = "ctaphid-small-message-buffers", inline(never))]
 /// Creates bounded credential material; failed persistence must be reconciled by the backend.
 /// Do not keep using generated key material after a failed create.
 pub fn create_with_key_store_algorithm_and_cred_blob<
@@ -400,8 +485,11 @@ pub fn create_with_key_store_algorithm_and_cred_blob<
     }
 
     let index = storage
-        .first_empty_record_index()
+        .first_empty_record_index_checked()
+        .map_err(|_| CredentialError::StorageFailed)?
         .ok_or(CredentialError::StorageFull)?;
+
+
 
     let mut generated = None;
     for _ in 0..16 {
@@ -431,12 +519,36 @@ pub fn create_with_key_store_algorithm_and_cred_blob<
         .ok_or(CredentialError::KeyGenerationFailed)?;
 
     if storage.save_record(index, &record).is_err() {
+
+
         let _ = key_store.release_key_material(algorithm, &credential.key_material);
         return Err(CredentialError::StorageFailed);
     }
 
     Ok(record.credential)
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[allow(dead_code)]
 pub fn find_by_rp<B: StorageBackend>(
@@ -458,6 +570,9 @@ pub fn find_by_rp_and_id<B: StorageBackend>(
         .and_then(|index| storage.load_record(index))
         .map(|record| record.credential)
 }
+
+
+
 
 pub fn any_id_matches_rp<B: StorageBackend>(
     storage: &mut Storage<B>,
@@ -495,6 +610,7 @@ pub fn try_any_id_matches_rp<B: StorageBackend, E>(
     Ok(false)
 }
 
+
 pub fn count_by_rp<B: StorageBackend>(
     storage: &mut Storage<B>,
     rp_id_hash: [u8; RP_ID_HASH_LEN],
@@ -514,6 +630,10 @@ pub fn count_by_rp<B: StorageBackend>(
     count
 }
 
+
+
+
+
 pub fn count_resident<B: StorageBackend>(storage: &mut Storage<B>) -> usize {
     let mut count = 0;
 
@@ -530,6 +650,11 @@ pub fn count_resident<B: StorageBackend>(storage: &mut Storage<B>) -> usize {
     count
 }
 
+
+
+
+
+
 pub fn remaining_record_capacity<B: StorageBackend>(storage: &mut Storage<B>) -> usize {
     let mut count = 0;
 
@@ -541,6 +666,10 @@ pub fn remaining_record_capacity<B: StorageBackend>(storage: &mut Storage<B>) ->
 
     count
 }
+
+
+
+
 
 pub fn collect_unique_resident_rps<B: StorageBackend>(
     storage: &mut Storage<B>,
@@ -576,6 +705,10 @@ pub fn collect_unique_resident_rps<B: StorageBackend>(
     count
 }
 
+
+
+
+
 pub fn collect_resident_credential_indices_by_rp<B: StorageBackend>(
     storage: &mut Storage<B>,
     rp_id_hash: [u8; RP_ID_HASH_LEN],
@@ -596,6 +729,7 @@ pub fn collect_resident_credential_indices_by_rp<B: StorageBackend>(
     count
 }
 
+
 pub fn find_and_increment_sign_count<B: StorageBackend>(
     storage: &mut Storage<B>,
     rp_id_hash: [u8; RP_ID_HASH_LEN],
@@ -610,6 +744,10 @@ pub fn find_and_increment_sign_count<B: StorageBackend>(
     increment_sign_count_at(storage, index)
 }
 
+
+
+
+
 /// Persists the increment before returning; missing records, write failure and overflow return None.
 pub fn increment_sign_count_at<B: StorageBackend>(
     storage: &mut Storage<B>,
@@ -621,6 +759,25 @@ pub fn increment_sign_count_at<B: StorageBackend>(
     storage.save_record(index, &record).ok()?;
 
     Some((record.credential, sign_count))
+}
+
+
+#[cfg_attr(feature = "ctaphid-small-message-buffers", inline(never))]
+pub(crate) fn increment_sign_count_at_checked<B: StorageBackend>(
+    storage: &mut Storage<B>,
+    index: usize,
+) -> Result<Option<(Credential, u32)>, StorageError> {
+    let Some(mut record) = storage.load_record_checked(index)? else {
+        return Ok(None);
+    };
+    record.credential.sign_count = record
+        .credential
+        .sign_count
+        .checked_add(1)
+        .ok_or(StorageError::WriteFailed)?;
+    let sign_count = record.credential.sign_count;
+    storage.save_record(index, &record)?;
+    Ok(Some((record.credential, sign_count)))
 }
 
 fn find_record_index_by_rp<B: StorageBackend>(
@@ -730,6 +887,22 @@ impl CredentialRecord {
             .copy_from_slice(&self.credential.cred_blob);
         buf[protection_start + 2 + CRED_BLOB_MAX_LEN] = self.credential.algorithm.storage_id();
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     pub fn decode(buf: &[u8; RECORD_LEN]) -> Option<Self> {
         Self::decode_bytes(buf, MAGIC, true, true)

@@ -7,11 +7,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use manekey::presence::{ManualPresenceState, PresenceStatus, UserPresence};
+use manekey::presence::{
+    ManualPresenceState, PresenceEvent, PresenceObserver, PresenceReason, PresenceStatus,
+    UserPresence,
+};
 
 struct PresenceShared {
     state: ManualPresenceState,
     origin: Instant,
+    reason: PresenceReason,
+    input_closed: bool,
 }
 
 impl PresenceShared {
@@ -20,8 +25,10 @@ impl PresenceShared {
     }
 }
 
+
 /// Explicit host confirmation; no hardware isolation or physical-action guarantee.
 pub struct HostPresence(Arc<Mutex<PresenceShared>>);
+
 
 #[derive(Clone)]
 /// Confirms only a current request; queued input must not be reused for later requests.
@@ -29,15 +36,45 @@ pub struct HostPresenceControl(Arc<Mutex<PresenceShared>>);
 
 impl HostPresence {
     pub fn new(timeout_millis: u64) -> (Self, HostPresenceControl) {
+        let mut seed = [0; 8];
+        let generation = File::open("/dev/urandom")
+            .and_then(|mut file| file.read_exact(&mut seed))
+            .map(|_| u64::from_ne_bytes(seed) >> 1)
+            .unwrap_or(u64::MAX);
         let shared = Arc::new(Mutex::new(PresenceShared {
-            state: ManualPresenceState::new(timeout_millis),
+            state: ManualPresenceState::with_generation(timeout_millis, generation),
             origin: Instant::now(),
+            reason: PresenceReason::Other,
+            input_closed: false,
         }));
         (Self(shared.clone()), HostPresenceControl(shared))
     }
 }
 
 impl HostPresenceControl {
+    pub fn print_prompt(&self, request: u64) {
+        if let Ok(mut shared) = self.0.lock() {
+            let now = shared.now();
+            if shared.state.pending_request(now) == Some(request) {
+                eprintln!("Confirm request {request}: type confirm {request}");
+                eprintln!(
+                    "context app=Fido reason={:?} request={request} pin=protocol-owned touch=virtual uv=protocol-owned; cancel {request}",
+                    shared.reason
+                );
+            }
+        }
+    }
+    pub fn cancel_request(&self, request: u64) -> bool {
+        let Ok(mut shared) = self.0.lock() else {
+            return false;
+        };
+        let now = shared.now();
+        if shared.state.pending_request(now) != Some(request) {
+            return false;
+        }
+        shared.state.cancel();
+        true
+    }
     pub fn pending_request(&self) -> Option<u64> {
         let mut shared = self.0.lock().ok()?;
         let now = shared.now();
@@ -52,6 +89,40 @@ impl HostPresenceControl {
         shared.state.confirm(request, now)
     }
 }
+impl PresenceObserver for HostPresenceControl {
+    fn on_presence_event(&mut self, event: PresenceEvent) {
+        if let PresenceEvent::WaitStarted { reason, .. } = event {
+            if let Ok(mut shared) = self.0.lock() {
+                shared.reason = reason;
+            }
+        }
+    }
+}
+impl crate::confirmation::InputSink for HostPresenceControl {
+    fn submit(&self, input: crate::confirmation::Input) -> bool {
+        use crate::confirmation::{Input, Verb};
+        match input {
+            Input::Accept {
+                verb: Verb::Confirm,
+                request,
+            } => self.confirm(request),
+            Input::Cancel(request) => self.cancel_request(request),
+            Input::Deny => self
+                .pending_request()
+                .is_some_and(|id| self.cancel_request(id)),
+            _ => false,
+        }
+    }
+    fn closed(&self) {
+        if let Ok(mut shared) = self.0.lock() {
+            shared.input_closed = true;
+            let now = shared.now();
+            if shared.state.poll(now) != PresenceStatus::Confirmed {
+                shared.state.cancel();
+            }
+        }
+    }
+}
 
 impl UserPresence for HostPresence {
     fn is_present(&mut self) -> bool {
@@ -60,6 +131,10 @@ impl UserPresence for HostPresence {
 
     fn begin_wait(&mut self) {
         if let Ok(mut shared) = self.0.lock() {
+            if shared.input_closed {
+                shared.state.cancel();
+                return;
+            }
             let now = shared.now();
             let _ = shared.state.begin_wait(now);
         }
@@ -89,6 +164,7 @@ use manekey::ctaphid::storage::{
     FLASH_SECTOR_SIZE, STORAGE_PAGE_COUNT, StorageBackend, StorageError,
     mark_storage_page_committed,
 };
+
 
 /// Linux OS entropy; failures clear the output and do not use a deterministic fallback.
 pub struct OsEntropy(File);
@@ -120,6 +196,8 @@ impl EntropySource for OsEntropy {
     }
 }
 
+
+
 /// Private-directory plaintext pages; trust the host user, OS and directory ancestry.
 /// No same-user isolation, rollback prevention, secure erase or multi-page reset atomicity.
 pub struct FileStorage {
@@ -127,10 +205,12 @@ pub struct FileStorage {
     _lock: File,
 }
 
+
 /// Dedicated PIN journal directory; host storage does not prevent rollback.
 pub struct FilePinStorage(FileStorage);
 
 impl FilePinStorage {
+
     pub fn open(parent: impl AsRef<Path>) -> io::Result<Self> {
         FileStorage::open(parent.as_ref().join("pin")).map(Self)
     }

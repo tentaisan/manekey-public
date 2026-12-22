@@ -19,6 +19,20 @@ flash-managed-keys = ["client-pin-flash", "ml-dsa-memory-layout"]
 flash-managed-key-setup = ["flash-managed-keys"]
 managed-internal-uart = ["internal-uart", "flash-managed-keys"]
 up-always-present = ["client-pin-flash"]
+ap-object-media = ["dep:embassy-sync", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-piv-media = ["ap-object-media", "manekey-platform-support/piv-media", "manekey-platform-support/object-snapshot-heap"]
+ap-openpgp-ecc-media = ["ap-object-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap"]
+ap-ecc-composite = ["ap-piv-media", "ap-openpgp-ecc-media", "manekey-platform-support/composite-media", "manekey/object-mailbox"]
+ap-three-app-base = ["ap-ecc-composite", "manekey-platform-support/object-snapshot-compact-experimental", "usb-ccid-experimental", "flash-managed-keys"]
+ap-three-app-task = ["ap-three-app-base", "usb-dual-task"]
+ap-three-app-direct = ["ap-three-app-base"]
+ap-shared-hw-aes-base = ["ap-three-app-base", "manekey/piv-external-admin-aes"]
+ap-rsa-mbedtls-base = ["ap-shared-hw-aes-base", "dep:manekey-mbedtls-rsa"]
+ap-rsa-hw-base = ["ap-rsa-mbedtls-base", "manekey-mbedtls-rsa/experimental-external-modexp", "dep:zeroize"]
+ap-rsa-hw-cooperative-base = ["ap-rsa-hw-base", "manekey-mbedtls-rsa/cooperative-provider"]
+ap-three-app-setup = ["ap-ecc-composite", "usb-hid", "dep:embassy-sync", "dep:zeroize", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-batch-maintenance"]
+s2-setup = ["ap-three-app-setup"]
+log-none = ["esp-println/no-op"]
 experimental-ml-dsa-fips204-scratch = ["manekey/experimental-large-message-buffers", "manekey/experimental-ml-dsa-fips204-scratch", "dep:manekey-fips204-scratch"]
 experimental-ml-dsa-mldsa-native = ["manekey/trusted-boundary-ml-dsa-mldsa-native-experimental"]
 ml-dsa-memory-layout = []
@@ -105,6 +119,22 @@ features = ["esp32s2", "bytewise-read"]
 path = "../.."
 default-features = false
 
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+default-features = false
+features = ["size-optimized"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
 [dependencies.manekey-fips204-scratch]
 path = "../../crates/crypto/fips204-scratch"
 default-features = false
@@ -133,6 +163,9 @@ lto = "fat"
 opt-level = 3
 overflow-checks = false
 panic = "abort"
+
+[patch."https://github.com/esp-rs/esp-hal".xtensa-lx-rt]
+path = "../../vendor/xtensa-lx-rt"
 
 [patch.crates-io.embassy-embedded-hal]
 git = "https://github.com/embassy-rs/embassy"
@@ -184,3 +217,8 @@ path = "src/bin/esp32s2_usb_fido.rs"
 required-features = ["usb-hid"]
 
 [workspace]
+
+[[bin]]
+name = "esp32s2_3ap_setup"
+path = "src/bin/esp32s2_3ap_setup.rs"
+required-features = ["s2-setup"]

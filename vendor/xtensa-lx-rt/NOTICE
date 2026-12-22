@@ -1,0 +1,6 @@
+xtensa-lx-rt 0.22.0 is from the esp-hal project at revision
+54c2374e378b8dd181e8030a41497c19427ff992.
+
+The original MIT and Apache-2.0 license texts accompany this source.
+ManeKey modified the Xtensa startup assembly to keep the Reset sequence
+in a single assembly block and pins the packaged Cargo dependencies.

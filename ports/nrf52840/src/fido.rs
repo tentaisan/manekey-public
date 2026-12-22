@@ -96,6 +96,19 @@ pub type SelectedSoftdevicePinUvAuth =
 #[cfg(feature = "client-pin-volatile")]
 static SHARED_CC310: StaticCell<SharedCc310Peripheral> = StaticCell::new();
 
+#[cfg(feature = "nrf-composite-ecc-existing-experimental")]
+static CARD_CC310_HANDLE: StaticCell<SharedCc310Sha256> = StaticCell::new();
+#[cfg(feature = "nrf-composite-ecc-existing-experimental")]
+static CARD_CC310_READY: critical_section::Mutex<
+    core::cell::Cell<Option<&'static SharedCc310Sha256>>,
+> = critical_section::Mutex::new(core::cell::Cell::new(None));
+
+
+#[cfg(feature = "nrf-composite-ecc-existing-experimental")]
+pub fn shared_card_sha256() -> Option<&'static SharedCc310Sha256> {
+    critical_section::with(|cs| CARD_CC310_READY.borrow(cs).get())
+}
+
 #[cfg(not(feature = "client-pin-volatile"))]
 pub fn selected_crypto_backends<R: StorageBackend, E: EntropySource>(
     ficr: FICR,
@@ -111,6 +124,7 @@ pub fn selected_crypto_backends<R: StorageBackend, E: EntropySource>(
 }
 
 #[cfg(not(feature = "client-pin-volatile"))]
+#[cfg_attr(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-mpu-ecc-trial"), inline(never))]
 pub fn selected_softdevice_crypto_backends<R: StorageBackend, E: EntropySource>(
     ficr: FICR,
     rtc1: RTC1,
@@ -137,6 +151,7 @@ pub fn selected_crypto_backends<R: StorageBackend, E: EntropySource>(
 }
 
 #[cfg(feature = "client-pin-volatile")]
+#[cfg_attr(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-mpu-ecc-trial"), inline(never))]
 pub fn selected_softdevice_crypto_backends<R: StorageBackend, E: EntropySource>(
     ficr: FICR,
     rtc1: RTC1,
@@ -166,6 +181,7 @@ fn build_crypto_backends<S: PinUvAuthStateStorage, R: StorageBackend, E: Entropy
     StoredPinUvAuthProvider<S, SelectedClientPinCrypto, NrfRtc1TokenClock>,
 ) {
     let shared = &*SHARED_CC310.init(critical_section::Mutex::new(RefCell::new(unsafe {
+
         Cc310Sha256::new_unchecked()
     })));
     let mut key_store_hash = SharedCc310Sha256::new(shared);
@@ -178,6 +194,11 @@ fn build_crypto_backends<S: PinUvAuthStateStorage, R: StorageBackend, E: Entropy
             0xf2, 0x00, 0x15, 0xad,
         ])
     );
+    #[cfg(feature = "nrf-composite-ecc-existing-experimental")]
+    {
+        let handle = &*CARD_CC310_HANDLE.init(SharedCc310Sha256::new(shared));
+        critical_section::with(|cs| CARD_CC310_READY.borrow(cs).set(Some(handle)));
+    }
     #[cfg(feature = "client-pin-flash-storage")]
     log("client-pin=nrf-cryptocell-sha256-flash\r\n");
     #[cfg(not(feature = "client-pin-flash-storage"))]
@@ -205,6 +226,16 @@ fn build_crypto_backends<S: PinUvAuthStateStorage, R: StorageBackend, E: Entropy
                         ManagedKeyError::Entropy => "managed error: entropy\r\n",
                         _ => "managed error: other\r\n",
                     });
+
+
+
+
+
+
+
+
+
+
 
                     panic!("managed factory failed closed")
                 });
@@ -268,6 +299,10 @@ type NrfMailboxEndpoint = MailboxEndpoint<TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_
 #[cfg(feature = "nrf-dual-task")]
 pub static NRF_MAILBOX: NrfMailboxEndpoint = NrfMailboxEndpoint::new();
 
+
+
+
+
 #[cfg(feature = "nrf-dual-task")]
 /// Single-core cooperative mailbox, not hardware isolation; reserve one frontend/worker owner.
 pub type NrfLocalMailboxBackend = MailboxTrustedBackend<
@@ -280,6 +315,9 @@ pub fn local_mailbox_backend() -> NrfLocalMailboxBackend {
 }
 
 #[cfg(feature = "nrf-dual-task")]
+
+
+
 
 pub type NrfLocalTrustedWorker<D> =
     LocalMailboxWorker<D, TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX>;

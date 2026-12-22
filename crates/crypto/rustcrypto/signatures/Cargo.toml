@@ -1,0 +1,25 @@
+[package]
+name = "manekey-rustcrypto-signatures"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[dependencies.ed25519-dalek]
+version = "=3.0.0"
+default-features = false
+features = ["zeroize"]
+
+[dependencies.ml-dsa]
+version = "=0.1.1"
+default-features = false
+features = ["zeroize"]
+
+[dependencies.zeroize]
+version = "1"
+default-features = false

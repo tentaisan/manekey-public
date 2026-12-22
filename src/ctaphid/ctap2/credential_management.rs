@@ -1,3 +1,10 @@
+
+
+
+
+
+
+
 use crate::ctaphid::{
     cbor,
     credential::{self, CREDENTIAL_ID_LEN, ResidentRp},
@@ -34,13 +41,74 @@ const PARAM_USER: u64 = 0x03;
 
 const RESPONSE_EXISTING_RESIDENT_CREDENTIALS_COUNT: u64 = 0x01;
 const RESPONSE_MAX_POSSIBLE_REMAINING_RESIDENT_CREDENTIALS_COUNT: u64 = 0x02;
-const RESPONSE_RP: u64 = 0x01;
-const RESPONSE_RP_ID_HASH: u64 = 0x02;
-const RESPONSE_TOTAL_RPS: u64 = 0x03;
-const RESPONSE_USER: u64 = 0x04;
-const RESPONSE_CREDENTIAL_ID: u64 = 0x05;
-const RESPONSE_PUBLIC_KEY: u64 = 0x06;
-const RESPONSE_TOTAL_CREDENTIALS: u64 = 0x07;
+const RESPONSE_RP: u64 = 0x03;
+const RESPONSE_RP_ID_HASH: u64 = 0x04;
+const RESPONSE_TOTAL_RPS: u64 = 0x05;
+const RESPONSE_USER: u64 = 0x06;
+const RESPONSE_CREDENTIAL_ID: u64 = 0x07;
+const RESPONSE_PUBLIC_KEY: u64 = 0x08;
+const RESPONSE_TOTAL_CREDENTIALS: u64 = 0x09;
+const RESPONSE_CRED_PROTECT: u64 = 0x0a;
+
+enum ReadAuthorization {
+    Normal,
+    #[cfg(feature = "persistent-puat-experimental")]
+    Persistent {
+        protocol: u8,
+        identity: [u8; 32],
+        generation: u64,
+    },
+}
+
+
+
+fn verify_read_authorization<A: PinUvAuthProvider>(
+    auth: &PinUvAuth<'_>,
+    provider: &mut A,
+    message: &[u8],
+    rp_id_hash: Option<[u8; 32]>,
+) -> Result<ReadAuthorization, u8> {
+    let param = auth.param.ok_or(status::PUAT_REQUIRED)?;
+    let protocol = auth.protocol.ok_or(status::MISSING_PARAMETER)?;
+    if protocol > u8::MAX as u64
+        || !provider
+            .supported_pin_protocols()
+            .contains(&(protocol as u8))
+    {
+        return Err(status::INVALID_PARAMETER);
+    }
+    #[cfg(feature = "persistent-puat-experimental")]
+    if provider.supports_persistent_pin_uv_auth_token() {
+        if let Some(token) = provider
+            .load_persistent_token(protocol as u8)
+            .map_err(|_| status::OTHER)?
+        {
+            let token = zeroize::Zeroizing::new(token);
+            if crate::ctaphid::pin_uv_auth::with_client_pin_crypto(provider, |backend| {
+                backend.verify_token_auth_param(protocol as u8, &token, message, param)
+            }) {
+                return Ok(ReadAuthorization::Persistent {
+                    protocol: protocol as u8,
+                    identity: crate::ctaphid::hash::sha256_digest(&token[..]),
+                    generation: provider
+                        .persistent_token_generation(protocol as u8)
+                        .ok_or(status::PIN_AUTH_INVALID)?,
+                });
+            }
+        }
+    }
+    let _ = param;
+    request::verify_pin_uv_auth_message(
+        auth,
+        provider,
+        message,
+        PERMISSION_CREDENTIAL_MANAGEMENT,
+        rp_id_hash,
+        true,
+    )?;
+    Ok(ReadAuthorization::Normal)
+}
+
 
 /// Enumeration state belongs to the current authorized session; clear does not erase stored RP bytes.
 pub struct CredentialManagementState {
@@ -49,6 +117,8 @@ pub struct CredentialManagementState {
     count: usize,
     next: usize,
     kind: EnumerationKind,
+    #[cfg(feature = "persistent-puat-experimental")]
+    persistent_authorization: Option<(u8, [u8; 32], u64)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,6 +129,7 @@ enum EnumerationKind {
 }
 
 impl CredentialManagementState {
+
     pub const fn new() -> Self {
         Self {
             rps: [ResidentRp::empty(); MAX_RECORDS],
@@ -66,13 +137,64 @@ impl CredentialManagementState {
             count: 0,
             next: 0,
             kind: EnumerationKind::None,
+            #[cfg(feature = "persistent-puat-experimental")]
+            persistent_authorization: None,
         }
     }
+
 
     pub(super) fn clear(&mut self) {
         self.count = 0;
         self.next = 0;
         self.kind = EnumerationKind::None;
+        #[cfg(feature = "persistent-puat-experimental")]
+        {
+            self.persistent_authorization = None;
+        }
+    }
+
+    fn authorize(&mut self, authorization: ReadAuthorization) {
+        #[cfg(feature = "persistent-puat-experimental")]
+        {
+            self.persistent_authorization = match authorization {
+                ReadAuthorization::Normal => None,
+                ReadAuthorization::Persistent {
+                    protocol,
+                    identity,
+                    generation,
+                } => Some((protocol, identity, generation)),
+            };
+        }
+        #[cfg(not(feature = "persistent-puat-experimental"))]
+        let _ = authorization;
+    }
+
+    fn check_authorization<A: PinUvAuthProvider>(&mut self, provider: &mut A) -> Result<(), u8> {
+        if self.kind != EnumerationKind::None && provider.pin_uv_auth_state_failed() {
+            self.clear();
+            return Err(status::PIN_AUTH_INVALID);
+        }
+        #[cfg(feature = "persistent-puat-experimental")]
+        if let Some((protocol, identity, generation)) = self.persistent_authorization {
+            use subtle::ConstantTimeEq;
+            let loaded = provider.load_persistent_token(protocol);
+            let valid = match loaded {
+                Ok(Some(token)) => {
+                    let token = zeroize::Zeroizing::new(token);
+                    provider.persistent_token_generation(protocol) == Some(generation)
+                        && bool::from(
+                            crate::ctaphid::hash::sha256_digest(&token[..]).ct_eq(&identity),
+                        )
+                }
+                _ => false,
+            };
+            if !valid {
+                self.clear();
+                return Err(status::PIN_AUTH_INVALID);
+            }
+        }
+        let _ = provider;
+        Ok(())
     }
 
     fn set_rps(&mut self, rps: [ResidentRp; MAX_RECORDS], count: usize) {
@@ -141,6 +263,10 @@ struct UserUpdate<'a> {
     name: &'a [u8],
     display_name: &'a [u8],
 }
+
+
+
+
 
 fn parse_request(data: &[u8]) -> Result<CredentialManagementRequest<'_>, RequestError> {
     let mut r = cbor::Reader::new(data);
@@ -521,19 +647,13 @@ fn get_creds_metadata<'a, B: StorageBackend, A: PinUvAuthProvider>(
         return &buf[..1];
     }
 
-    match request::verify_pin_uv_auth_message(
+    match verify_read_authorization(
         &request.pin_uv_auth,
         pin_uv_auth,
         &[GET_CREDS_METADATA as u8],
-        PERMISSION_CREDENTIAL_MANAGEMENT,
         None,
-        true,
     ) {
-        Ok(true) => {}
-        Ok(false) => {
-            buf[0] = status::PUAT_REQUIRED;
-            return &buf[..1];
-        }
+        Ok(_) => {}
         Err(status) => {
             buf[0] = status;
             return &buf[..1];
@@ -542,41 +662,52 @@ fn get_creds_metadata<'a, B: StorageBackend, A: PinUvAuthProvider>(
 
     let existing = credential::count_resident(storage) as u64;
     let remaining = credential::remaining_record_capacity(storage) as u64;
-    let mut w = cbor::Writer::new(buf);
-
-    w.write_raw_u8(status::OK).unwrap();
-    w.write_map_len(2).unwrap();
-    w.write_uint(RESPONSE_EXISTING_RESIDENT_CREDENTIALS_COUNT)
-        .unwrap();
-    w.write_uint(existing).unwrap();
-    w.write_uint(RESPONSE_MAX_POSSIBLE_REMAINING_RESIDENT_CREDENTIALS_COUNT)
-        .unwrap();
-    w.write_uint(remaining).unwrap();
-
-    w.finish()
+    let len = (|| {
+        let mut w = cbor::Writer::new(buf);
+        w.write_raw_u8(status::OK)?;
+        w.write_map_len(2)?;
+        w.write_uint(RESPONSE_EXISTING_RESIDENT_CREDENTIALS_COUNT)?;
+        w.write_uint(existing)?;
+        w.write_uint(RESPONSE_MAX_POSSIBLE_REMAINING_RESIDENT_CREDENTIALS_COUNT)?;
+        w.write_uint(remaining)?;
+        Some(w.finish().len())
+    })();
+    match len {
+        Some(len) => &buf[..len],
+        None => {
+            buf[0] = status::OTHER;
+            &buf[..1]
+        }
+    }
 }
 
 fn write_rp_response<'a>(rp: &ResidentRp, total_rps: Option<usize>, buf: &'a mut [u8]) -> &'a [u8] {
-    let mut w = cbor::Writer::new(buf);
     let rp_id = &rp.rp_id[..rp.rp_id_len as usize];
-
-    w.write_raw_u8(status::OK).unwrap();
-    w.write_map_len(if total_rps.is_some() { 3 } else { 2 })
-        .unwrap();
-    w.write_uint(RESPONSE_RP).unwrap();
-    w.write_map_len(2).unwrap();
-    w.write_text(b"id").unwrap();
-    w.write_text(rp_id).unwrap();
-    w.write_text(b"name").unwrap();
-    w.write_text(rp_id).unwrap();
-    w.write_uint(RESPONSE_RP_ID_HASH).unwrap();
-    w.write_bytes(&rp.rp_id_hash).unwrap();
-    if let Some(total_rps) = total_rps {
-        w.write_uint(RESPONSE_TOTAL_RPS).unwrap();
-        w.write_uint(total_rps as u64).unwrap();
+    let len = (|| {
+        let mut w = cbor::Writer::new(buf);
+        w.write_raw_u8(status::OK)?;
+        w.write_map_len(if total_rps.is_some() { 3 } else { 2 })?;
+        w.write_uint(RESPONSE_RP)?;
+        w.write_map_len(2)?;
+        w.write_text(b"id")?;
+        w.write_text(rp_id)?;
+        w.write_text(b"name")?;
+        w.write_text(rp_id)?;
+        w.write_uint(RESPONSE_RP_ID_HASH)?;
+        w.write_bytes(&rp.rp_id_hash)?;
+        if let Some(total_rps) = total_rps {
+            w.write_uint(RESPONSE_TOTAL_RPS)?;
+            w.write_uint(total_rps as u64)?;
+        }
+        Some(w.finish().len())
+    })();
+    match len {
+        Some(len) => &buf[..len],
+        None => {
+            buf[0] = status::OTHER;
+            &buf[..1]
+        }
     }
-
-    w.finish()
 }
 
 fn write_user_entity(w: &mut cbor::Writer<'_>, credential: &credential::Credential) -> Option<()> {
@@ -637,22 +768,31 @@ fn write_credential_response<'a, B: StorageBackend, K: PrivateKeyStore>(
         return &buf[..1];
     };
 
-    let mut w = cbor::Writer::new(buf);
-    w.write_raw_u8(status::OK).unwrap();
-    w.write_map_len(if total_credentials.is_some() { 4 } else { 3 })
-        .unwrap();
-    w.write_uint(RESPONSE_USER).unwrap();
-    write_user_entity(&mut w, &record.credential).unwrap();
-    w.write_uint(RESPONSE_CREDENTIAL_ID).unwrap();
-    write_credential_descriptor(&mut w, &record.credential).unwrap();
-    w.write_uint(RESPONSE_PUBLIC_KEY).unwrap();
-    w.write_raw_bytes(cose_key).unwrap();
-    if let Some(total_credentials) = total_credentials {
-        w.write_uint(RESPONSE_TOTAL_CREDENTIALS).unwrap();
-        w.write_uint(total_credentials as u64).unwrap();
+    let len = (|| {
+        let mut w = cbor::Writer::new(buf);
+        w.write_raw_u8(status::OK)?;
+        w.write_map_len(if total_credentials.is_some() { 5 } else { 4 })?;
+        w.write_uint(RESPONSE_USER)?;
+        write_user_entity(&mut w, &record.credential)?;
+        w.write_uint(RESPONSE_CREDENTIAL_ID)?;
+        write_credential_descriptor(&mut w, &record.credential)?;
+        w.write_uint(RESPONSE_PUBLIC_KEY)?;
+        w.write_raw_bytes(cose_key)?;
+        if let Some(total_credentials) = total_credentials {
+            w.write_uint(RESPONSE_TOTAL_CREDENTIALS)?;
+            w.write_uint(total_credentials as u64)?;
+        }
+        w.write_uint(RESPONSE_CRED_PROTECT)?;
+        w.write_uint(record.credential.protection.ctap_value() as u64)?;
+        Some(w.finish().len())
+    })();
+    match len {
+        Some(len) => &buf[..len],
+        None => {
+            buf[0] = status::OTHER;
+            &buf[..1]
+        }
     }
-
-    w.finish()
 }
 
 fn enumerate_rps_begin<'a, B: StorageBackend, A: PinUvAuthProvider>(
@@ -667,24 +807,18 @@ fn enumerate_rps_begin<'a, B: StorageBackend, A: PinUvAuthProvider>(
         return &buf[..1];
     }
 
-    match request::verify_pin_uv_auth_message(
+    let authorization = match verify_read_authorization(
         &request.pin_uv_auth,
         pin_uv_auth,
         &[ENUMERATE_RPS_BEGIN as u8],
-        PERMISSION_CREDENTIAL_MANAGEMENT,
         None,
-        true,
     ) {
-        Ok(true) => {}
-        Ok(false) => {
-            buf[0] = status::PUAT_REQUIRED;
-            return &buf[..1];
-        }
+        Ok(authorization) => authorization,
         Err(status) => {
             buf[0] = status;
             return &buf[..1];
         }
-    }
+    };
 
     let mut rps = [ResidentRp::empty(); MAX_RECORDS];
     let count = credential::collect_unique_resident_rps(storage, &mut rps);
@@ -694,6 +828,7 @@ fn enumerate_rps_begin<'a, B: StorageBackend, A: PinUvAuthProvider>(
         return &buf[..1];
     }
     state.set_rps(rps, count);
+    state.authorize(authorization);
 
     let Some((rp, more)) = state.next_rp() else {
         buf[0] = status::NO_CREDENTIALS;
@@ -705,8 +840,9 @@ fn enumerate_rps_begin<'a, B: StorageBackend, A: PinUvAuthProvider>(
     write_rp_response(&rp, Some(count), buf)
 }
 
-fn enumerate_rps_get_next_rp<'a>(
+fn enumerate_rps_get_next_rp<'a, A: PinUvAuthProvider>(
     request: &CredentialManagementRequest<'_>,
+    pin_uv_auth: &mut A,
     state: &mut CredentialManagementState,
     buf: &'a mut [u8],
 ) -> &'a [u8] {
@@ -718,6 +854,10 @@ fn enumerate_rps_get_next_rp<'a>(
         return &buf[..1];
     }
 
+    if let Err(status) = state.check_authorization(pin_uv_auth) {
+        buf[0] = status;
+        return &buf[..1];
+    }
     let Some((rp, _)) = state.next_rp() else {
         buf[0] = status::NOT_ALLOWED;
         return &buf[..1];
@@ -753,24 +893,18 @@ fn enumerate_credentials_begin<'a, B: StorageBackend, A: PinUvAuthProvider, K: P
     buf[0] = ENUMERATE_CREDENTIALS_BEGIN as u8;
     buf[1..message_len].copy_from_slice(params);
 
-    match request::verify_pin_uv_auth_message(
+    let authorization = match verify_read_authorization(
         &request.pin_uv_auth,
         pin_uv_auth,
         &buf[..message_len],
-        PERMISSION_CREDENTIAL_MANAGEMENT,
         Some(rp_id_hash),
-        true,
     ) {
-        Ok(true) => {}
-        Ok(false) => {
-            buf[0] = status::PUAT_REQUIRED;
-            return &buf[..1];
-        }
+        Ok(authorization) => authorization,
         Err(status) => {
             buf[0] = status;
             return &buf[..1];
         }
-    }
+    };
 
     let mut indices = [0; MAX_RECORDS];
     let count =
@@ -781,6 +915,7 @@ fn enumerate_credentials_begin<'a, B: StorageBackend, A: PinUvAuthProvider, K: P
         return &buf[..1];
     }
     state.set_credentials(indices, count);
+    state.authorize(authorization);
 
     let Some((index, _)) = state.next_credential_index() else {
         buf[0] = status::NO_CREDENTIALS;
@@ -789,10 +924,16 @@ fn enumerate_credentials_begin<'a, B: StorageBackend, A: PinUvAuthProvider, K: P
     write_credential_response(storage, key_store, index, Some(count), buf)
 }
 
-fn enumerate_credentials_get_next_credential<'a, B: StorageBackend, K: PrivateKeyStore>(
+fn enumerate_credentials_get_next_credential<
+    'a,
+    B: StorageBackend,
+    A: PinUvAuthProvider,
+    K: PrivateKeyStore,
+>(
     request: &CredentialManagementRequest<'_>,
     storage: &mut Storage<B>,
     key_store: &mut K,
+    pin_uv_auth: &mut A,
     state: &mut CredentialManagementState,
     buf: &'a mut [u8],
 ) -> &'a [u8] {
@@ -804,6 +945,10 @@ fn enumerate_credentials_get_next_credential<'a, B: StorageBackend, K: PrivateKe
         return &buf[..1];
     }
 
+    if let Err(status) = state.check_authorization(pin_uv_auth) {
+        buf[0] = status;
+        return &buf[..1];
+    }
     let Some((index, _)) = state.next_credential_index() else {
         buf[0] = status::NOT_ALLOWED;
         return &buf[..1];
@@ -812,6 +957,15 @@ fn enumerate_credentials_get_next_credential<'a, B: StorageBackend, K: PrivateKe
     write_credential_response(storage, key_store, index, None, buf)
 }
 
+
+#[cfg_attr(
+    any(
+        feature = "ctaphid-small-message-buffers",
+        feature = "ctap-outlined-handlers",
+        feature = "experimental-ml-dsa-mldsa-native"
+    ),
+    inline(never)
+)]
 /// Requires configured response capacity; undersized buffers may panic.
 /// Mutation errors do not guarantee rollback of record deletion or key release.
 pub(super) fn credential_management<
@@ -830,20 +984,46 @@ pub(super) fn credential_management<
     let request = match parse_request(data) {
         Ok(request) => request,
         Err(err) => {
+            state.clear();
             buf[0] = request::error_status(err);
             return &buf[..1];
         }
     };
 
-    match request.subcommand {
+    if !matches!(
+        request.subcommand,
+        ENUMERATE_RPS_GET_NEXT_RP | ENUMERATE_CREDENTIALS_GET_NEXT_CREDENTIAL
+    ) {
+        state.clear();
+    }
+
+    if matches!(
+        request.subcommand,
+        GET_CREDS_METADATA
+            | ENUMERATE_RPS_BEGIN
+            | ENUMERATE_CREDENTIALS_BEGIN
+            | DELETE_CREDENTIAL
+            | UPDATE_USER_INFORMATION
+    ) && request.pin_uv_auth.param.is_none()
+    {
+        buf[0] = status::PUAT_REQUIRED;
+        return &buf[..1];
+    }
+
+    let response = match request.subcommand {
         ENUMERATE_RPS_BEGIN => enumerate_rps_begin(&request, storage, pin_uv_auth, state, buf),
-        ENUMERATE_RPS_GET_NEXT_RP => enumerate_rps_get_next_rp(&request, state, buf),
+        ENUMERATE_RPS_GET_NEXT_RP => enumerate_rps_get_next_rp(&request, pin_uv_auth, state, buf),
         ENUMERATE_CREDENTIALS_BEGIN => {
             enumerate_credentials_begin(&request, storage, pin_uv_auth, key_store, state, buf)
         }
-        ENUMERATE_CREDENTIALS_GET_NEXT_CREDENTIAL => {
-            enumerate_credentials_get_next_credential(&request, storage, key_store, state, buf)
-        }
+        ENUMERATE_CREDENTIALS_GET_NEXT_CREDENTIAL => enumerate_credentials_get_next_credential(
+            &request,
+            storage,
+            key_store,
+            pin_uv_auth,
+            state,
+            buf,
+        ),
         GET_CREDS_METADATA => get_creds_metadata(&request, storage, pin_uv_auth, buf),
         DELETE_CREDENTIAL => delete_credential(&request, storage, pin_uv_auth, key_store, buf),
         UPDATE_USER_INFORMATION => update_user_information(&request, storage, pin_uv_auth, buf),
@@ -851,5 +1031,9 @@ pub(super) fn credential_management<
             buf[0] = status::INVALID_SUBCOMMAND;
             &buf[..1]
         }
+    };
+    if response[0] != status::OK {
+        state.clear();
     }
+    response
 }

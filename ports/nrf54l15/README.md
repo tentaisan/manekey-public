@@ -64,3 +64,21 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+Existing-media Direct and Task profiles combine BLE FIDO with PIV and
+OpenPGP Card over UART. The Secure and Non-secure TrustZone images form a
+separate UART-only pair. Use the USER button on P0.00 for physical
+confirmation. Build with system libclang and the verified Mbed TLS 3.6.7
+source directory in `MANEKEY_MBEDTLS_SOURCE`.
+
+```sh
+DEFMT_LOG=off CARGO_PROFILE_RELEASE_OPT_LEVEL=z \
+  cargo build --release --locked --target thumbv8m.main-none-eabihf \
+  --no-default-features --bin nrf54l15_ble_3ap_direct_candidate \
+  --features nrf54-3ap-direct-candidate
+```
+
+Use test credentials with the matching RRAM media layout. The BLE and UART
+Task arrangements share a CPU privilege domain.

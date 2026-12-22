@@ -1,3 +1,8 @@
+
+
+
+
+
 use crate::{
     ctaphid::trusted::{TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX, TrustedBackend, TrustedResult},
     security::{
@@ -5,6 +10,7 @@ use crate::{
         trusted_operation, trusted_status,
     },
 };
+use zeroize::Zeroize;
 
 #[repr(C)]
 /// Shared call buffers; platform adapters provide exclusion and memory isolation.
@@ -37,6 +43,8 @@ impl Default for SharedTrustedCallState {
     }
 }
 
+
+
 /// Validates and dispatches a descriptor in an allowed shared window.
 pub trait TrustedCallGate {
     fn invoke(&mut self, descriptor_ptr: u32) -> u32;
@@ -49,22 +57,30 @@ pub struct LocalTrustedCallGate<'a, T: TrustedBackend> {
 
 impl<T: TrustedBackend> TrustedCallGate for LocalTrustedCallGate<'_, T> {
     fn invoke(&mut self, descriptor_ptr: u32) -> u32 {
+
         unsafe {
             dispatch_trusted_call_from_shared(self.shared_memory, descriptor_ptr, self.trusted)
         }
     }
 }
 
+
 pub struct SharedTrustedCallBackend<'a, G: TrustedCallGate> {
     shared: &'a mut SharedTrustedCallState,
     gate: G,
     response_len: usize,
     pending: bool,
+    asynchronous: bool,
+    cancelling: bool,
+    processing: bool,
 }
+
 
 pub type LocalTrustedCallBackend<'a, T> = SharedTrustedCallBackend<'a, LocalTrustedCallGate<'a, T>>;
 
 impl<'a, T: TrustedBackend> SharedTrustedCallBackend<'a, LocalTrustedCallGate<'a, T>> {
+
+
     /// Same-address-space adapter, not a hardware security boundary.
     /// # Safety
     /// Shared state must lie in shared_memory with 32-bit representable addresses.
@@ -87,6 +103,9 @@ impl<'a, T: TrustedBackend> SharedTrustedCallBackend<'a, LocalTrustedCallGate<'a
 }
 
 impl<'a, G: TrustedCallGate> SharedTrustedCallBackend<'a, G> {
+
+
+
     /// # Safety
     /// Exclusively own shared state inside the gate window with 32-bit representable addresses.
     /// The gate must validate/copy the descriptor without trusted-backend reentry.
@@ -96,14 +115,27 @@ impl<'a, G: TrustedCallGate> SharedTrustedCallBackend<'a, G> {
             gate,
             response_len: 0,
             pending: false,
+            asynchronous: false,
+            cancelling: false,
+            processing: false,
         }
+    }
+
+
+    pub fn with_async_status(mut self, enabled: bool) -> Self {
+        self.asynchronous = enabled;
+        self
     }
 
     fn invoke(&mut self, operation_code: u32, request: &[u8]) -> u32 {
         if request.len() > self.shared.request.len() {
+            self.shared.response.zeroize();
+            self.response_len = 0;
             return trusted_status::INVALID_REQUEST;
         }
 
+        self.shared.response.zeroize();
+        self.response_len = 0;
         self.shared.request[..request.len()].copy_from_slice(request);
         self.shared.descriptor = TrustedCallDescriptor {
             request_ptr: if request.is_empty() {
@@ -120,16 +152,21 @@ impl<'a, G: TrustedCallGate> SharedTrustedCallBackend<'a, G> {
 
         let descriptor_ptr = core::ptr::addr_of_mut!(self.shared.descriptor) as u32;
         let returned_status = self.gate.invoke(descriptor_ptr);
-        self.shared.request[..request.len()].fill(0);
-        self.response_len = usize::try_from(self.shared.descriptor.response_len)
+        self.shared.request[..request.len()].zeroize();
+        let length = usize::try_from(self.shared.descriptor.response_len)
             .ok()
-            .filter(|len| *len <= self.shared.response.len())
-            .unwrap_or(0);
-        if returned_status == self.shared.descriptor.status {
-            returned_status
-        } else {
-            trusted_status::INVALID_DESCRIPTOR
+            .filter(|len| *len <= self.shared.response.len());
+        if returned_status != self.shared.descriptor.status || length.is_none() {
+            self.shared.response.zeroize();
+            return trusted_status::INVALID_DESCRIPTOR;
         }
+        if returned_status == trusted_status::OK {
+            self.response_len = length.unwrap();
+            self.shared.response[self.response_len..].zeroize();
+        } else {
+            self.shared.response.zeroize();
+        }
+        returned_status
     }
 
     fn result<'b>(&'b self, call_status: u32) -> TrustedResult<'b> {
@@ -138,6 +175,7 @@ impl<'a, G: TrustedCallGate> SharedTrustedCallBackend<'a, G> {
                 TrustedResult::Response(&self.shared.response[..self.response_len])
             }
             trusted_status::USER_PRESENCE_PENDING => TrustedResult::UserPresencePending,
+            trusted_status::PROCESSING if self.asynchronous => TrustedResult::UserPresencePending,
             trusted_status::BUSY => TrustedResult::Busy,
             _ => TrustedResult::InvalidRequest,
         }
@@ -145,15 +183,23 @@ impl<'a, G: TrustedCallGate> SharedTrustedCallBackend<'a, G> {
 }
 
 impl<G: TrustedCallGate> TrustedBackend for SharedTrustedCallBackend<'_, G> {
+    fn submit_is_processing(&self) -> bool {
+        self.asynchronous
+    }
+    fn is_processing(&self) -> bool {
+        self.processing
+    }
     fn submit_cbor<'a>(&'a mut self, request: &[u8]) -> TrustedResult<'a> {
         let status = self.invoke(trusted_operation::SUBMIT_CBOR, request);
-        self.pending = status == trusted_status::USER_PRESENCE_PENDING;
+        self.processing = self.asynchronous && status == trusted_status::PROCESSING;
+        self.pending = status == trusted_status::USER_PRESENCE_PENDING || self.processing;
         self.result(status)
     }
 
     fn submit_u2f<'a>(&'a mut self, request: &[u8]) -> TrustedResult<'a> {
         let status = self.invoke(trusted_operation::SUBMIT_U2F, request);
-        self.pending = status == trusted_status::USER_PRESENCE_PENDING;
+        self.processing = self.asynchronous && status == trusted_status::PROCESSING;
+        self.pending = status == trusted_status::USER_PRESENCE_PENDING || self.processing;
         self.result(status)
     }
 
@@ -162,7 +208,16 @@ impl<G: TrustedCallGate> TrustedBackend for SharedTrustedCallBackend<'_, G> {
             return None;
         }
         let status = self.invoke(trusted_operation::POLL, &[]);
-        self.pending = status == trusted_status::USER_PRESENCE_PENDING;
+        if self.cancelling {
+            if status == trusted_status::OK {
+                self.pending = false;
+                self.cancelling = false;
+                self.processing = false;
+            }
+            return None;
+        }
+        self.processing = self.asynchronous && status == trusted_status::PROCESSING;
+        self.pending = status == trusted_status::USER_PRESENCE_PENDING || self.processing;
         Some(self.result(status))
     }
 
@@ -171,8 +226,19 @@ impl<G: TrustedCallGate> TrustedBackend for SharedTrustedCallBackend<'_, G> {
             return false;
         }
         let status = self.invoke(trusted_operation::CANCEL, &[]);
-        self.pending = false;
-        status == trusted_status::OK
+        if self.asynchronous {
+            if status == trusted_status::OK {
+                self.pending = false;
+                self.processing = false;
+            } else {
+                self.cancelling = true;
+                self.processing = true;
+            }
+            status == trusted_status::OK || status == trusted_status::PROCESSING
+        } else {
+            self.pending = false;
+            status == trusted_status::OK
+        }
     }
 
     fn is_busy(&self) -> bool {

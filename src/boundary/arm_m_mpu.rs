@@ -40,6 +40,24 @@ pub const fn normal_region_rasr(
 
 
 
+pub const fn valid_svc_pc(pc: u32, code_start: u32, code_end: u32) -> bool {
+    match code_start.checked_add(2) {
+        Some(first_pc) => pc & 1 == 0 && pc >= first_pc && pc < code_end,
+        None => false,
+    }
+}
+
+
+pub const fn svc_number(instruction: u16) -> Option<u8> {
+    if instruction & 0xff00 == 0xdf00 {
+        Some(instruction as u8)
+    } else {
+        None
+    }
+}
+
+
+
 
 // Checks address arithmetic only; no memory is read or authenticated here.
 // Caller owns a stable stack window and validates MPU attributes, stacked PC/SVC
@@ -65,6 +83,14 @@ pub const fn checked_psp_frame(
 }
 
 
+
+pub const fn valid_thread_xpsr(frame: u32, stack_end: u32, xpsr: u32) -> bool {
+    xpsr & (1 << 24) != 0
+        && xpsr & 0x1ff == 0
+        && (xpsr & (1 << 9) == 0 || matches!(frame.checked_add(36), Some(end) if end <= stack_end))
+}
+
+
 #[cfg(all(target_arch = "arm", target_os = "none"))]
 pub struct SvcTrustedCallGate;
 
@@ -81,84 +107,56 @@ impl super::local_trusted_call::TrustedCallGate for SvcTrustedCallGate {
 }
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+pub struct SvcNumberedTrustedCallGate<const N: u8> {
+    _private: (),
+}
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+impl<const N: u8> SvcNumberedTrustedCallGate<N> {
+
+
+    pub const unsafe fn new() -> Self {
+        Self { _private: () }
+    }
+}
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+impl<const N: u8> super::local_trusted_call::TrustedCallGate for SvcNumberedTrustedCallGate<N> {
+    fn invoke(&mut self, descriptor_ptr: u32) -> u32 {
+        let result: u32;
+        unsafe {
+            core::arch::asm!("svc {n}", n = const N, inout("r0") descriptor_ptr => result);
+        }
+        result
+    }
+}
+
+
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+pub struct SvcApduCallGate<const N: u8> {
+    _private: (),
+}
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+impl<const N: u8> SvcApduCallGate<N> {
+
+
+
+    pub const unsafe fn new() -> Self {
+        Self { _private: () }
+    }
+}
+
+#[cfg(all(target_arch = "arm", target_os = "none"))]
+impl<const N: u8> super::local_trusted_call::TrustedCallGate for SvcApduCallGate<N> {
+    fn invoke(&mut self, descriptor_ptr: u32) -> u32 {
+        let result: u32;
+        // Construction requires a dedicated, validating port SVC handler.
+        unsafe {
+            core::arch::asm!("svc {n}", n = const N, inout("r0") descriptor_ptr => result);
+        }
+        result
+    }
+}

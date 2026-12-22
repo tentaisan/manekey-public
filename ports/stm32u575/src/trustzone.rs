@@ -1,18 +1,31 @@
+
 use manekey::security::SharedMemoryRegion;
 
 pub const NS_FLASH_START: u32 = 0x0810_0000;
 pub const NS_FLASH_END: u32 = 0x081f_6000;
 pub const NS_RAM_START: u32 = 0x2004_0000;
-pub const NS_RAM_END: u32 = 0x200b_e000;
+pub const NS_RAM_END: u32 = if cfg!(feature = "composite-shared-candidate") {
+    0x200b_c000
+} else {
+    0x200b_e000
+};
 pub const NSC_START: u32 = 0x0c0f_f000;
 pub const NSC_END: u32 = 0x0c10_0000;
 pub const NS_UART_START: u32 = 0x4001_3800;
 pub const NS_UART_END: u32 = 0x4001_3c00;
 
+
+
+
+
+
+
+
 pub const SHARED: SharedMemoryRegion = SharedMemoryRegion {
     start: NS_RAM_END,
     end: 0x200c_0000,
 };
+
 
 #[cfg(all(
     feature = "trustzone-nonsecure-image",
@@ -65,6 +78,10 @@ pub fn run_uart(
         }
     }
 }
+
+
+
+
 
 #[cfg(feature = "trustzone-secure-layout")]
 /// Configure attribution after validating existing option-byte/layout state; does not program option bytes.
@@ -169,6 +186,10 @@ pub unsafe fn configure_memory(sau: &mut cortex_m::peripheral::SAU) {
     cortex_m::asm::isb();
 }
 
+
+
+
+
 #[cfg(all(
     feature = "trustzone-secure-layout",
     feature = "trustzone-uart-runtime"
@@ -223,6 +244,7 @@ pub unsafe fn configure_uart_runtime() {
     cortex_m::asm::dsb();
     cortex_m::asm::isb();
 }
+
 
 #[cfg(feature = "trustzone-secure-layout")]
 /// Validate the NS vector and hand off to the configured image.

@@ -1,7 +1,8 @@
 use super::{BleFidoFragmentSink, CONTROL_POINT_LENGTH_MAX, CONTROL_POINT_LENGTH_MIN};
 use crate::ctaphid::channel::{MAX_MESSAGE_SIZE, MAX_REQUEST_SIZE};
 
-const MAX_CONTINUATION_FRAGMENTS: usize = 128;
+
+
 
 pub mod command {
     pub const PING: u8 = 0x81;
@@ -11,10 +12,12 @@ pub mod command {
     pub const ERROR: u8 = 0xbf;
 }
 
+
 pub mod keepalive_status {
     pub const PROCESSING: u8 = 0x01;
     pub const UP_NEEDED: u8 = 0x02;
 }
+
 
 pub mod error_code {
     pub const INVALID_CMD: u8 = 0x01;
@@ -28,6 +31,7 @@ pub mod error_code {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BleFidoError {
+
     InvalidMaxFragmentLen,
 
     EmptyFragment,
@@ -51,17 +55,21 @@ pub enum BleFidoError {
     ContinuationLimitExceeded,
 }
 
+
 pub struct BleFidoMessage<'a> {
+
     pub cmd: u8,
 
     pub data: &'a [u8],
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BleFidoCopiedMessage {
     pub cmd: u8,
     pub len: usize,
 }
+
 
 /// Bounded message assembly; reset discards state but does not erase payload bytes.
 pub struct BleFidoAssembler {
@@ -95,6 +103,10 @@ impl BleFidoAssembler {
         self.assembling = false;
     }
 
+
+
+
+
     pub fn push<'a>(
         &'a mut self,
         fragment: &[u8],
@@ -115,6 +127,10 @@ impl BleFidoAssembler {
 
         self.push_cont(fragment)
     }
+
+
+
+
 
     pub fn push_into(
         &mut self,
@@ -199,15 +215,15 @@ impl BleFidoAssembler {
             }));
         }
 
-        if self.seq == (MAX_CONTINUATION_FRAGMENTS - 1) as u8 {
-            self.reset();
-            return Err(BleFidoError::ContinuationLimitExceeded);
-        }
-        self.seq += 1;
+        self.seq = self.seq.wrapping_add(1) & 0x7f;
 
         Ok(None)
     }
 }
+
+
+
+
 
 /// Emits at most 128 continuation fragments; sink acceptance is not peer delivery.
 pub fn encode_fragments<const MAX_FRAGMENT: usize>(
@@ -233,14 +249,6 @@ pub fn encode_fragments<const MAX_FRAGMENT: usize>(
     fragment[1..3].copy_from_slice(&(data.len() as u16).to_be_bytes());
 
     let mut offset = core::cmp::min(max_fragment_len - 3, data.len());
-    let continuation_count = if offset == data.len() {
-        0
-    } else {
-        (data.len() - offset).div_ceil(max_fragment_len - 1)
-    };
-    if continuation_count > MAX_CONTINUATION_FRAGMENTS {
-        return Err(BleFidoError::ContinuationLimitExceeded);
-    }
     fragment[3..3 + offset].copy_from_slice(&data[..offset]);
     sink.push_fragment(&fragment[..3 + offset])?;
     let mut count = 1;

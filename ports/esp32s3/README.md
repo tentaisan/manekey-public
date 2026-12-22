@@ -31,7 +31,10 @@ from core separation.
 
 Run from this directory so Cargo reads its local linker configuration.
 Install the Espressif Rust toolchain with Xtensa support and the rust-src component.
-Native C-backed crypto features additionally require a compatible C compiler.
+For 3AP profiles that use Mbed TLS, set
+`CC_xtensa_esp32s3_none_elf=xtensa-esp32s3-elf-gcc`,
+`AR_xtensa_esp32s3_none_elf=xtensa-esp32s3-elf-ar` and
+`MANEKEY_MBEDTLS_SOURCE` to the verified Mbed TLS 3.6.7 source directory.
 
 ```sh
 cargo +esp build --release --locked --no-default-features \
@@ -48,3 +51,12 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+The 3AP Direct, Task and Dual Core profiles combine USB HID and BLE FIDO
+with USB CCID and Internal UART for PIV and OpenPGP Card. Use
+`partitions-3ap.csv` and the appropriate board presence input.
+
+For first-time provisioning over a trusted local UART, build `esp32s3_3ap_setup`
+with `ap-three-app-setup,log-jtag-serial` and use BOOT (GPIO0) for physical confirmation.

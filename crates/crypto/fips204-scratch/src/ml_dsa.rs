@@ -12,11 +12,10 @@ use crate::helpers::{
 };
 use crate::high_low::{high_bits, low_bits, make_hint, power2round, use_hint};
 use crate::ntt::{inv_ntt, inv_ntt_into, ntt, ntt_into};
-use crate::types::{KeyGenScratch, PrivateKey, PublicKey, R, SignScratch, T, T0};
+use crate::types::{KeyGenScratch, PrivateKey, PublicKey, SignScratch, R, T, T0};
 use crate::{D, Q};
 use rand_core::CryptoRngCore;
 use sha3::digest::XofReader;
-
 
 
 
@@ -34,7 +33,8 @@ pub(crate) fn key_gen<
     const PK_LEN: usize,
     const SK_LEN: usize,
 >(
-    rng: &mut impl CryptoRngCore, eta: i32,
+    rng: &mut impl CryptoRngCore,
+    eta: i32,
 ) -> Result<(PublicKey<K, L>, PrivateKey<K, L>), &'static str> {
     //
     // 1: ξ ← B^{32}    ▷ Choose random seed
@@ -42,12 +42,12 @@ pub(crate) fn key_gen<
     // 3:   return ⊥    ▷ return an error indication if random bit generation failed
     // 4: end if
     let mut xi = [0u8; 32];
-    rng.try_fill_bytes(&mut xi).map_err(|_| "KeyGen: Random number generator failed")?;
+    rng.try_fill_bytes(&mut xi)
+        .map_err(|_| "KeyGen: Random number generator failed")?;
 
     // 5: return ML-DSA.KeyGen_internal(𝜉)
     Ok(key_gen_internal::<CTEST, K, L, PK_LEN, SK_LEN>(eta, &xi))
 }
-
 
 
 
@@ -65,7 +65,8 @@ pub(crate) fn key_gen_internal<
     const PK_LEN: usize,
     const SK_LEN: usize,
 >(
-    eta: i32, xi: &[u8; 32],
+    eta: i32,
+    xi: &[u8; 32],
 ) -> (PublicKey<K, L>, PrivateKey<K, L>) {
     let mut scratch = KeyGenScratch::new();
     key_gen_internal_with_scratch::<CTEST, K, L, PK_LEN, SK_LEN>(eta, xi, &mut scratch)
@@ -78,7 +79,11 @@ pub(crate) fn key_gen_internal_with_scratch<
     const L: usize,
     const PK_LEN: usize,
     const SK_LEN: usize,
->(eta: i32, xi: &[u8; 32], scratch: &mut KeyGenScratch<K, L>) -> (PublicKey<K, L>, PrivateKey<K, L>) {
+>(
+    eta: i32,
+    xi: &[u8; 32],
+    scratch: &mut KeyGenScratch<K, L>,
+) -> (PublicKey<K, L>, PrivateKey<K, L>) {
     key_gen_internal_with_parts::<CTEST, K, L, PK_LEN, SK_LEN>(
         eta,
         xi,
@@ -110,7 +115,9 @@ fn key_gen_internal_with_parts<
     const PK_LEN: usize,
     const SK_LEN: usize,
 >(
-    eta: i32, xi: &[u8; 32], mut scratch: KeyGenScratchParts<'_, K, L>,
+    eta: i32,
+    xi: &[u8; 32],
+    mut scratch: KeyGenScratchParts<'_, K, L>,
 ) -> (PublicKey<K, L>, PrivateKey<K, L>) {
     //
     // 1: (rho, rho′, 𝐾) ∈ 𝔹^{32} × 𝔹^{64} × 𝔹^{32} ← H(𝜉||IntegerToBytes(𝑘,1)||IntegerToBytes(ℓ,1),128)
@@ -165,7 +172,11 @@ fn key_gen_internal_with_parts<
     let t1_d2_hat_mont = core::mem::replace(scratch.work_hat, [T0; K]);
 
     // Now we have everything we need for public key struct
-    let pk = PublicKey { rho, tr, t1_d2_hat_mont };
+    let pk = PublicKey {
+        rho,
+        tr,
+        t1_d2_hat_mont,
+    };
 
     // Now we shift to Algorithm 7 `Sign()` on page 25
 
@@ -185,7 +196,14 @@ fn key_gen_internal_with_parts<
     let t_0_hat_mont = core::mem::replace(scratch.work_hat, [T0; K]);
 
     // Now we have everything we need for private key struct
-    let sk = PrivateKey { rho, cap_k, tr, s_1_hat_mont, s_2_hat_mont, t_0_hat_mont };
+    let sk = PrivateKey {
+        rho,
+        cap_k,
+        tr,
+        s_1_hat_mont,
+        s_2_hat_mont,
+        t_0_hat_mont,
+    };
 
     // 11: return (pk, sk)
     (pk, sk)
@@ -201,7 +219,11 @@ pub(crate) fn key_gen_internal_with_sign_scratch<
     const L: usize,
     const PK_LEN: usize,
     const SK_LEN: usize,
->(eta: i32, xi: &[u8; 32], scratch: &mut SignScratch<K, L>) -> (PublicKey<K, L>, PrivateKey<K, L>) {
+>(
+    eta: i32,
+    xi: &[u8; 32],
+    scratch: &mut SignScratch<K, L>,
+) -> (PublicKey<K, L>, PrivateKey<K, L>) {
     key_gen_internal_with_parts::<CTEST, K, L, PK_LEN, SK_LEN>(
         eta,
         xi,
@@ -241,14 +263,31 @@ pub(crate) fn sign_internal<
     const SK_LEN: usize,
     const W1_LEN: usize,
 >(
-    beta: i32, gamma1: i32, gamma2: i32, omega: i32, tau: i32, esk: &PrivateKey<K, L>,
-    message: &[u8], ctx: &[u8], oid: &[u8], phm: &[u8], rnd: [u8; 32], nist: bool,
+    beta: i32,
+    gamma1: i32,
+    gamma2: i32,
+    omega: i32,
+    tau: i32,
+    esk: &PrivateKey<K, L>,
+    message: &[u8],
+    ctx: &[u8],
+    oid: &[u8],
+    phm: &[u8],
+    rnd: [u8; 32],
+    nist: bool,
 ) -> [u8; SIG_LEN] {
     //
     // 1: (ρ, K, tr, s_1, s_2, t_0) ← skDecode(sk)
     // --> calculated in `expand_private()` near the bottom of this file
     // Extract elements from private key
-    let PrivateKey { rho, cap_k, tr, s_1_hat_mont, s_2_hat_mont, t_0_hat_mont } = esk;
+    let PrivateKey {
+        rho,
+        cap_k,
+        tr,
+        s_1_hat_mont,
+        s_2_hat_mont,
+        t_0_hat_mont,
+    } = esk;
     //
     // 2: s_1_hat ← NTT(s_1)
     // --> the montgomery form is extracted from the private key struct above
@@ -343,7 +382,9 @@ pub(crate) fn sign_internal<
 
         // 20: z ← y + ⟨⟨c_s_1⟩⟩    ▷ Signer’s response
         z = core::array::from_fn(|l| {
-            R(core::array::from_fn(|n| partial_reduce32(y[l].0[n] + c_s_1[l].0[n])))
+            R(core::array::from_fn(|n| {
+                partial_reduce32(y[l].0[n] + c_s_1[l].0[n])
+            }))
         });
 
         // 21: r0 ← LowBits(w − ⟨⟨c_s_2⟩⟩)
@@ -419,7 +460,11 @@ pub(crate) fn sign_internal<
 }
 
 
-#[allow(clippy::similar_names, clippy::too_many_arguments, clippy::too_many_lines)]
+#[allow(
+    clippy::similar_names,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
 pub(crate) fn sign_internal_with_scratch<
     const CTEST: bool,
     const K: usize,
@@ -429,11 +474,28 @@ pub(crate) fn sign_internal_with_scratch<
     const SK_LEN: usize,
     const W1_LEN: usize,
 >(
-    beta: i32, gamma1: i32, gamma2: i32, omega: i32, tau: i32, esk: &PrivateKey<K, L>,
-    message: &[u8], ctx: &[u8], oid: &[u8], phm: &[u8], rnd: [u8; 32], nist: bool,
+    beta: i32,
+    gamma1: i32,
+    gamma2: i32,
+    omega: i32,
+    tau: i32,
+    esk: &PrivateKey<K, L>,
+    message: &[u8],
+    ctx: &[u8],
+    oid: &[u8],
+    phm: &[u8],
+    rnd: [u8; 32],
+    nist: bool,
     scratch: &mut SignScratch<K, L>,
 ) -> [u8; SIG_LEN] {
-    let PrivateKey { rho, cap_k, tr, s_1_hat_mont, s_2_hat_mont, t_0_hat_mont } = esk;
+    let PrivateKey {
+        rho,
+        cap_k,
+        tr,
+        s_1_hat_mont,
+        s_2_hat_mont,
+        t_0_hat_mont,
+    } = esk;
     expand_a_into::<CTEST, K, L>(rho, &mut scratch.cap_a_hat);
 
     let mut h6 = if nist {
@@ -492,11 +554,19 @@ pub(crate) fn sign_internal_with_scratch<
         }
 
         for ((out, w), c_s_2) in scratch.work.iter_mut().zip(&scratch.w).zip(&scratch.c_s_2) {
-            for ((coefficient, w_coefficient), c_s_2_coefficient) in out.0.iter_mut().zip(&w.0).zip(&c_s_2.0) {
-                *coefficient = low_bits(gamma2, partial_reduce32(*w_coefficient - *c_s_2_coefficient));
+            for ((coefficient, w_coefficient), c_s_2_coefficient) in
+                out.0.iter_mut().zip(&w.0).zip(&c_s_2.0)
+            {
+                *coefficient = low_bits(
+                    gamma2,
+                    partial_reduce32(*w_coefficient - *c_s_2_coefficient),
+                );
             }
         }
-        if !CTEST && ((infinity_norm(&scratch.z) >= (gamma1 - beta)) || (infinity_norm(&scratch.work) >= (gamma2 - beta))) {
+        if !CTEST
+            && ((infinity_norm(&scratch.z) >= (gamma1 - beta))
+                || (infinity_norm(&scratch.work) >= (gamma2 - beta)))
+        {
             kappa_ctr += u16::try_from(L).expect("cannot fail; L is static parameter");
             continue;
         }
@@ -507,12 +577,32 @@ pub(crate) fn sign_internal_with_scratch<
             }
         }
         inv_ntt_into(&scratch.k_hat, &mut scratch.work);
-        for (((h, w), c_s_2), c_t_0) in scratch.h.iter_mut().zip(&scratch.w).zip(&scratch.c_s_2).zip(&scratch.work) {
-            for (((out, w_coefficient), c_s_2_coefficient), c_t_0_coefficient) in h.0.iter_mut().zip(&w.0).zip(&c_s_2.0).zip(&c_t_0.0) {
-                *out = i32::from(make_hint(gamma2, Q - *c_t_0_coefficient, partial_reduce32(*w_coefficient - *c_s_2_coefficient + *c_t_0_coefficient)));
+        for (((h, w), c_s_2), c_t_0) in scratch
+            .h
+            .iter_mut()
+            .zip(&scratch.w)
+            .zip(&scratch.c_s_2)
+            .zip(&scratch.work)
+        {
+            for (((out, w_coefficient), c_s_2_coefficient), c_t_0_coefficient) in
+                h.0.iter_mut().zip(&w.0).zip(&c_s_2.0).zip(&c_t_0.0)
+            {
+                *out = i32::from(make_hint(
+                    gamma2,
+                    Q - *c_t_0_coefficient,
+                    partial_reduce32(*w_coefficient - *c_s_2_coefficient + *c_t_0_coefficient),
+                ));
             }
         }
-        if !CTEST && ((infinity_norm(&scratch.work) >= gamma2) || (scratch.h.iter().map(|h_i| h_i.0.iter().sum::<i32>()).sum::<i32>() > omega)) {
+        if !CTEST
+            && ((infinity_norm(&scratch.work) >= gamma2)
+                || (scratch
+                    .h
+                    .iter()
+                    .map(|h_i| h_i.0.iter().sum::<i32>())
+                    .sum::<i32>()
+                    > omega))
+        {
             kappa_ctr += u16::try_from(L).expect("cannot fail; L is static parameter");
             continue;
         }
@@ -534,11 +624,14 @@ pub(crate) fn sign_internal_with_scratch<
 
 
 
-
 // Note the M' is assembled here from provided elements, rather than by caller.
 // Further, a deserialized public key struct has a variety of pre-computed
 // elements ready-to-go.
-#[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::similar_names,
+    clippy::type_complexity
+)]
 pub(crate) fn verify_internal<
     const CTEST: bool,
     const K: usize,
@@ -548,12 +641,26 @@ pub(crate) fn verify_internal<
     const SIG_LEN: usize,
     const W1_LEN: usize,
 >(
-    beta: i32, gamma1: i32, gamma2: i32, omega: i32, tau: i32, epk: &PublicKey<K, L>, m: &[u8],
-    sig: &[u8; SIG_LEN], ctx: &[u8], oid: &[u8], phm: &[u8], nist: bool,
+    beta: i32,
+    gamma1: i32,
+    gamma2: i32,
+    omega: i32,
+    tau: i32,
+    epk: &PublicKey<K, L>,
+    m: &[u8],
+    sig: &[u8; SIG_LEN],
+    ctx: &[u8],
+    oid: &[u8],
+    phm: &[u8],
+    nist: bool,
 ) -> bool {
     //
     // 1: (ro, t_1) ← pkDecode(pk)  pull out pre-computed elements
-    let PublicKey { rho, tr, t1_d2_hat_mont } = epk;
+    let PublicKey {
+        rho,
+        tr,
+        t1_d2_hat_mont,
+    } = epk;
 
     // 2: (c_tilde, z, h) ← sigDecode(σ)    ▷ Signer’s commitment hash c_tilde, response z and hint h
     let Ok((c_tilde, z, h)): Result<([u8; LAMBDA_DIV4], [R; L], Option<[R; K]>), &'static str> =
@@ -567,7 +674,6 @@ pub(crate) fn verify_internal<
     let Some(h) = h else { return false };
 
     debug_assert!(infinity_norm(&z) <= gamma1, "Alg 8: i_norm out of range"); // Fuzz target
-
 
     // 6: tr ← H(pk, 64)
     // --> extracted from public key pre-computes in step 1 above
@@ -609,7 +715,9 @@ pub(crate) fn verify_internal<
 
     // 10: w′_1 ← UseHint(h, w′_Approx)    ▷ Reconstruction of signer’s commitment
     let wp_1: [R; K] = core::array::from_fn(|k| {
-        R(core::array::from_fn(|n| use_hint(gamma2, h[k].0[n], wp_approx[k].0[n])))
+        R(core::array::from_fn(|n| {
+            use_hint(gamma2, h[k].0[n], wp_approx[k].0[n])
+        }))
     });
 
     // There is effectively no step 11 due to formatting oddity in spec
@@ -632,9 +740,9 @@ pub(crate) fn verify_internal<
 
 
 
-
 pub(crate) fn expand_private<const K: usize, const L: usize, const SK_LEN: usize>(
-    eta: i32, sk: &[u8; SK_LEN],
+    eta: i32,
+    sk: &[u8; SK_LEN],
 ) -> Result<PrivateKey<K, L>, &'static str> {
     //
     // 1: (ρ, K, tr, s_1, s_2, t_0) ← skDecode(sk)
@@ -664,14 +772,12 @@ pub(crate) fn expand_private<const K: usize, const L: usize, const SK_LEN: usize
 
 
 
-
 pub(crate) fn expand_public<const K: usize, const L: usize, const PK_LEN: usize>(
     pk: &[u8; PK_LEN],
 ) -> Result<PublicKey<K, L>, &'static str> {
     //
     // 1: (ρ,t_1) ← pkDecode(pk)
     let (rho, t_1): (&[u8; 32], [R; K]) = pk_decode(pk)?;
-
 
     // 6: tr ← H(pk, 64)
     let mut h6 = h256_xof(&[pk]);
@@ -682,30 +788,46 @@ pub(crate) fn expand_public<const K: usize, const L: usize, const PK_LEN: usize>
     // 9: 𝐰Approx ← NTT (𝐀 ∘ NTT(𝐳) − NTT(𝑐) ∘ NTT(𝐭1 ⋅ 2𝑑 ))    ▷ 𝐰Approx = 𝐀𝐳 − 𝑐𝐭1 ⋅ 2𝑑
     let t1_hat_mont: [T; K] = to_mont(&ntt(&t_1));
     let t1_d2_hat_mont: [T; K] = to_mont(&core::array::from_fn(|k| {
-        T(core::array::from_fn(|n| mont_reduce(i64::from(t1_hat_mont[k].0[n]) << D)))
+        T(core::array::from_fn(|n| {
+            mont_reduce(i64::from(t1_hat_mont[k].0[n]) << D)
+        }))
     }));
 
-    Ok(PublicKey { rho: *rho, tr, t1_d2_hat_mont })
+    Ok(PublicKey {
+        rho: *rho,
+        tr,
+        t1_d2_hat_mont,
+    })
 }
-
 
 
 pub(crate) fn private_to_public_key<const K: usize, const L: usize>(
     sk: &PrivateKey<K, L>,
 ) -> PublicKey<K, L> {
     // Extract the pre-computes
-    let PrivateKey { rho, cap_k: _, tr, s_1_hat_mont, s_2_hat_mont, t_0_hat_mont } = sk;
+    let PrivateKey {
+        rho,
+        cap_k: _,
+        tr,
+        s_1_hat_mont,
+        s_2_hat_mont,
+        t_0_hat_mont,
+    } = sk;
 
     let cap_a_hat: [[T; L]; K] = expand_a::<false, K, L>(rho);
 
     // mont->norm elements to recover s_1_hat
     let s_1_hat: [T; L] = core::array::from_fn(|l| {
-        T(core::array::from_fn(|n| mont_reduce(i64::from(s_1_hat_mont[l].0[n]))))
+        T(core::array::from_fn(|n| {
+            mont_reduce(i64::from(s_1_hat_mont[l].0[n]))
+        }))
     });
 
     // mont->norm each n coeff, of L entries of T, then inverse NTT into R
     let s_2: [R; K] = inv_ntt(&core::array::from_fn(|k| {
-        T(core::array::from_fn(|n| mont_reduce(i64::from(s_2_hat_mont[k].0[n]))))
+        T(core::array::from_fn(|n| {
+            mont_reduce(i64::from(s_2_hat_mont[k].0[n]))
+        }))
     }));
     // correct each coeff such that they are centered around 0
     let s_2: [R; K] = core::array::from_fn(|k| {
@@ -719,7 +841,9 @@ pub(crate) fn private_to_public_key<const K: usize, const L: usize>(
     });
 
     let t_0: [R; K] = inv_ntt(&core::array::from_fn(|k| {
-        T(core::array::from_fn(|n| mont_reduce(i64::from(t_0_hat_mont[k].0[n]))))
+        T(core::array::from_fn(|n| {
+            mont_reduce(i64::from(t_0_hat_mont[k].0[n]))
+        }))
     }));
     let sk_t_0: [R; K] = core::array::from_fn(|k| {
         R(core::array::from_fn(|n| {
@@ -735,7 +859,11 @@ pub(crate) fn private_to_public_key<const K: usize, const L: usize>(
     let t: [R; K] = {
         let as1_hat: [T; K] = mat_vec_mul(&cap_a_hat, &s_1_hat);
         let t_not_reduced: [R; K] = add_vector_ntt(&inv_ntt(&as1_hat), &s_2);
-        core::array::from_fn(|k| R(core::array::from_fn(|n| full_reduce32(t_not_reduced[k].0[n]))))
+        core::array::from_fn(|k| {
+            R(core::array::from_fn(|n| {
+                full_reduce32(t_not_reduced[k].0[n])
+            }))
+        })
     };
 
     // 6: (t_1, t_0) ← Power2Round(t, d)    ▷ Compress t
@@ -746,9 +874,15 @@ pub(crate) fn private_to_public_key<const K: usize, const L: usize>(
     // 9: 𝐰Approx ← NTT (𝐀 ∘ NTT(𝐳) − NTT(𝑐) ∘ NTT(𝐭1 ⋅ 2𝑑 ))    ▷ 𝐰Approx = 𝐀𝐳 − 𝑐𝐭1 ⋅ 2𝑑
     let t1_hat_mont: [T; K] = to_mont(&ntt(&t_1));
     let t1_d2_hat_mont: [T; K] = to_mont(&core::array::from_fn(|k| {
-        T(core::array::from_fn(|n| mont_reduce(i64::from(t1_hat_mont[k].0[n]) << D)))
+        T(core::array::from_fn(|n| {
+            mont_reduce(i64::from(t1_hat_mont[k].0[n]) << D)
+        }))
     }));
 
     // 10: return pk
-    PublicKey { rho: *rho, tr: *tr, t1_d2_hat_mont }
+    PublicKey {
+        rho: *rho,
+        tr: *tr,
+        t1_d2_hat_mont,
+    }
 }

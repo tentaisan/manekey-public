@@ -1,0 +1,45 @@
+[package]
+name = "manekey-mcxn947"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+firmware = ["dep:cortex-m", "dep:embedded-alloc", "dep:zeroize", "manekey/p256-external-point", "manekey/p256-external-sign", "manekey/piv-external-admin-aes", "manekey/card-external-sha256", "manekey-platform-support/composite-batch-maintenance"]
+task = ["firmware"]
+dual-core = ["firmware"]
+trustzone = ["firmware"]
+usb-worker-image = ["dep:zeroize"]
+nonsecure-usb = ["usb-worker-image"]
+ml-dsa = ["manekey/trusted-boundary-ml-dsa-mldsa-native-experimental"]
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+features = ["composite-media", "openpgp-ecc-media"]
+
+[dependencies.cortex-m]
+version = "0.7.7"
+features = ["critical-section-single-core"]
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true

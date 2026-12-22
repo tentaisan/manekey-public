@@ -1,3 +1,5 @@
+
+
 use super::PIN_STORAGE_PAGE_COUNT;
 use manekey::ctaphid::pin_uv_auth::{PIN_UV_AUTH_PAGE_SIZE, PinStorageError, PinUvAuthPageBackend};
 #[cfg(all(
@@ -34,6 +36,16 @@ use manekey::ctaphid::storage::{
 ))]
 use core::cell::RefCell;
 
+
+
+
+
+
+
+
+
+
+
 #[cfg(all(
     any(
         feature = "chip-rp2040",
@@ -56,7 +68,46 @@ use embassy_rp::{
     target_arch = "arm",
     target_os = "none"
 ))]
-use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::blocking_mutex::Mutex;
+
+#[cfg(all(
+    target_arch = "arm",
+    target_os = "none",
+    any(feature = "rp-composite-core-role", feature = "rp-composite-tz-secure")
+))]
+pub struct Core0FlashRawMutex;
+
+
+
+#[cfg(all(
+    target_arch = "arm",
+    target_os = "none",
+    any(feature = "rp-composite-core-role", feature = "rp-composite-tz-secure")
+))]
+unsafe impl embassy_sync::blocking_mutex::raw::RawMutex for Core0FlashRawMutex {
+    const INIT: Self = Self;
+    fn lock<R>(&self, f: impl FnOnce() -> R) -> R {
+        assert!(
+            rp_pac::SIO.cpuid().read() == 0
+                && cortex_m::peripheral::SCB::vect_active()
+                    == cortex_m::peripheral::scb::VectActive::ThreadMode
+        );
+        f()
+    }
+}
+
+#[cfg(all(
+    target_arch = "arm",
+    target_os = "none",
+    any(feature = "rp-composite-core-role", feature = "rp-composite-tz-secure")
+))]
+type FlashRawMutex = Core0FlashRawMutex;
+#[cfg(all(
+    target_arch = "arm",
+    target_os = "none",
+    not(any(feature = "rp-composite-core-role", feature = "rp-composite-tz-secure"))
+))]
+type FlashRawMutex = embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
 #[cfg(all(feature = "chip-rp2040", target_arch = "arm", target_os = "none"))]
 const FLASH_SIZE: usize = 2 * 1024 * 1024;
@@ -65,7 +116,7 @@ const FLASH_SIZE: usize = 2 * 1024 * 1024;
     target_arch = "arm",
     target_os = "none"
 ))]
-const FLASH_SIZE: usize = manekey::security::layout::FLASH_SIZE;
+const FLASH_SIZE: usize = super::flash_layout::FLASH_SIZE;
 #[cfg(all(
     feature = "riscv-rp2350-hal",
     target_arch = "riscv32",
@@ -93,18 +144,19 @@ const BLE_BOND_STORAGE_OFFSET: usize = PIN_STORAGE_OFFSET - FLASH_SECTOR_SIZE;
 #[cfg(all(
     target_arch = "arm",
     target_os = "none",
+    not(feature = "rp2350-zero-2m-composite"),
     any(feature = "chip-rp235xa", feature = "chip-rp235xa-nonsecure")
 ))]
 const _: () = assert!(PIN_STORAGE_OFFSET == manekey::security::layout::SECURE_STORAGE_OFFSET);
 
-const STORAGE_REGION: manekey::storage_region::FixedPageRegion =
+pub const STORAGE_REGION: manekey::storage_region::FixedPageRegion =
     manekey::storage_region::FixedPageRegion::from_end(
         FLASH_SIZE,
         FLASH_SECTOR_SIZE,
         STORAGE_PAGE_COUNT,
     );
 const STORAGE_OFFSET: usize = STORAGE_REGION.base();
-const PIN_STORAGE_REGION: manekey::storage_region::FixedPageRegion =
+pub const PIN_STORAGE_REGION: manekey::storage_region::FixedPageRegion =
     manekey::storage_region::FixedPageRegion::new(
         PIN_STORAGE_OFFSET,
         PIN_UV_AUTH_PAGE_SIZE,
@@ -146,10 +198,18 @@ fn pin_page_offset(page: usize) -> Result<usize, PinStorageError> {
     target_os = "none"
 ))]
 
+
+
+
+
 /// Dedicated Arm credential journal; reserve actual Flash geometry and HAL core/IRQ exclusion.
 /// Power-loss qualification is not provided by this adapter.
 pub struct FlashStorage<'d> {
     flash: Flash<'d, peripherals::FLASH, Blocking, FLASH_SIZE>,
+
+
+
+
 }
 
 #[cfg(all(
@@ -162,8 +222,15 @@ pub struct FlashStorage<'d> {
     target_os = "none"
 ))]
 impl<'d> FlashStorage<'d> {
+
     pub fn new(flash: Flash<'d, peripherals::FLASH, Blocking, FLASH_SIZE>) -> Self {
-        Self { flash }
+        Self {
+            flash,
+
+
+
+
+        }
     }
 }
 
@@ -201,9 +268,21 @@ impl<'d> StorageBackend for FlashStorage<'d> {
             .blocking_erase(offset as u32, end as u32)
             .map_err(|_| StorageError::WriteFailed)?;
 
+
+
+
+
         self.flash
             .blocking_write(offset as u32, buf)
             .map_err(|_| StorageError::WriteFailed)?;
+
+
+
+
+
+
+
+
 
         Ok(())
     }
@@ -214,6 +293,14 @@ impl<'d> StorageBackend for FlashStorage<'d> {
             .blocking_write(offset as u32, &PAGE_COMMIT_MARKER)
             .map_err(|_| StorageError::WriteFailed)?;
 
+
+
+
+
+
+
+
+
         Ok(())
     }
 
@@ -222,6 +309,11 @@ impl<'d> StorageBackend for FlashStorage<'d> {
         self.flash
             .blocking_erase(STORAGE_OFFSET as u32, end as u32)
             .map_err(|_| StorageError::WriteFailed)?;
+
+
+
+
+
 
         Ok(())
     }
@@ -257,13 +349,15 @@ const MSTATUS_MIE: usize = 1 << 3;
     target_arch = "riscv32",
     target_os = "none"
 ))]
-fn riscv_flash_read(offset: usize, buf: &mut [u8]) -> Result<(), StorageError> {
+pub(crate) fn riscv_flash_read(offset: usize, buf: &mut [u8]) -> Result<(), StorageError> {
     if offset
         .checked_add(buf.len())
         .is_none_or(|end| end > FLASH_SIZE)
     {
         return Err(StorageError::ReadFailed);
     }
+
+
 
     let source =
         unsafe { core::slice::from_raw_parts((XIP_BASE + offset) as *const u8, buf.len()) };
@@ -278,14 +372,37 @@ fn riscv_flash_read(offset: usize, buf: &mut [u8]) -> Result<(), StorageError> {
 ))]
 #[inline(never)]
 #[unsafe(link_section = ".data.ram_func")]
-/// RAM-resident Flash operation; caller quiesces every other XIP master, hart and DMA/debug access.
-fn riscv_flash_erase(offset: usize, len: usize) -> Result<(), StorageError> {
+/// RAM-resident Flash operation. The caller quiesces every other XIP master, hart and DMA/debug access.
+pub(crate) fn riscv_flash_erase(offset: usize, len: usize) -> Result<(), StorageError> {
     if offset % FLASH_SECTOR_SIZE != 0
         || len % FLASH_SECTOR_SIZE != 0
         || offset.checked_add(len).is_none_or(|end| end > FLASH_SIZE)
     {
         return Err(StorageError::WriteFailed);
     }
+
+
+
+    let connect = rp235x_hal::rom_data::connect_internal_flash::ptr();
+    let exit_xip = rp235x_hal::rom_data::flash_exit_xip::ptr();
+    let erase = rp235x_hal::rom_data::flash_range_erase::ptr();
+    let flush = rp235x_hal::rom_data::flash_flush_cache::ptr();
+    #[cfg(not(feature = "riscv-flash-bootram-xip-experimental"))]
+    let enter_xip = rp235x_hal::rom_data::flash_enter_cmd_xip::ptr();
+    #[cfg(feature = "riscv-flash-bootram-xip-experimental")]
+    let mut xip_setup = [0u32; 64];
+    #[cfg(feature = "riscv-flash-bootram-xip-experimental")]
+    unsafe {
+
+
+        for (index, word) in xip_setup.iter_mut().enumerate() {
+            *word = core::ptr::read_volatile((0x400e0000 as *const u32).add(index));
+        }
+    }
+
+
+
+
 
     unsafe {
         let previous_mstatus: usize;
@@ -295,11 +412,20 @@ fn riscv_flash_erase(offset: usize, len: usize) -> Result<(), StorageError> {
             mie = in(reg) MSTATUS_MIE,
             options(nomem, nostack)
         );
-        rp235x_hal::rom_data::connect_internal_flash();
-        rp235x_hal::rom_data::flash_exit_xip();
-        rp235x_hal::rom_data::flash_range_erase(offset as u32, len, FLASH_DISABLE_BLOCK_ERASE, 0);
-        rp235x_hal::rom_data::flash_flush_cache();
-        rp235x_hal::rom_data::flash_enter_cmd_xip();
+        connect();
+        exit_xip();
+        erase(offset as u32, len, FLASH_DISABLE_BLOCK_ERASE, 0);
+        flush();
+        #[cfg(not(feature = "riscv-flash-bootram-xip-experimental"))]
+        enter_xip();
+        #[cfg(feature = "riscv-flash-bootram-xip-experimental")]
+        {
+            core::arch::asm!(
+                "jalr ra, 0({target})",
+                target = in(reg) xip_setup.as_ptr(),
+                clobber_abi("C"),
+            );
+        }
         if previous_mstatus & MSTATUS_MIE != 0 {
             core::arch::asm!(
                 "csrs mstatus, {mie}",
@@ -319,7 +445,7 @@ fn riscv_flash_erase(offset: usize, len: usize) -> Result<(), StorageError> {
 #[inline(never)]
 #[unsafe(link_section = ".data.ram_func")]
 /// Requires RAM-backed input and the same complete XIP-master exclusion as erase.
-fn riscv_flash_program(offset: usize, data: &[u8]) -> Result<(), StorageError> {
+pub(crate) fn riscv_flash_program(offset: usize, data: &[u8]) -> Result<(), StorageError> {
     if offset % FLASH_PROGRAM_PAGE_SIZE != 0
         || data.len() % FLASH_PROGRAM_PAGE_SIZE != 0
         || offset
@@ -329,6 +455,23 @@ fn riscv_flash_program(offset: usize, data: &[u8]) -> Result<(), StorageError> {
         return Err(StorageError::WriteFailed);
     }
 
+    let connect = rp235x_hal::rom_data::connect_internal_flash::ptr();
+    let exit_xip = rp235x_hal::rom_data::flash_exit_xip::ptr();
+    let program = rp235x_hal::rom_data::flash_range_program::ptr();
+    let flush = rp235x_hal::rom_data::flash_flush_cache::ptr();
+    #[cfg(not(feature = "riscv-flash-bootram-xip-experimental"))]
+    let enter_xip = rp235x_hal::rom_data::flash_enter_cmd_xip::ptr();
+    #[cfg(feature = "riscv-flash-bootram-xip-experimental")]
+    let mut xip_setup = [0u32; 64];
+    #[cfg(feature = "riscv-flash-bootram-xip-experimental")]
+    unsafe {
+        for (index, word) in xip_setup.iter_mut().enumerate() {
+            *word = core::ptr::read_volatile((0x400e0000 as *const u32).add(index));
+        }
+    }
+
+
+
     unsafe {
         let previous_mstatus: usize;
         core::arch::asm!(
@@ -337,11 +480,20 @@ fn riscv_flash_program(offset: usize, data: &[u8]) -> Result<(), StorageError> {
             mie = in(reg) MSTATUS_MIE,
             options(nomem, nostack)
         );
-        rp235x_hal::rom_data::connect_internal_flash();
-        rp235x_hal::rom_data::flash_exit_xip();
-        rp235x_hal::rom_data::flash_range_program(offset as u32, data.as_ptr(), data.len());
-        rp235x_hal::rom_data::flash_flush_cache();
-        rp235x_hal::rom_data::flash_enter_cmd_xip();
+        connect();
+        exit_xip();
+        program(offset as u32, data.as_ptr(), data.len());
+        flush();
+        #[cfg(not(feature = "riscv-flash-bootram-xip-experimental"))]
+        enter_xip();
+        #[cfg(feature = "riscv-flash-bootram-xip-experimental")]
+        {
+            core::arch::asm!(
+                "jalr ra, 0({target})",
+                target = in(reg) xip_setup.as_ptr(),
+                clobber_abi("C"),
+            );
+        }
         if previous_mstatus & MSTATUS_MIE != 0 {
             core::arch::asm!(
                 "csrs mstatus, {mie}",
@@ -358,6 +510,12 @@ fn riscv_flash_program(offset: usize, data: &[u8]) -> Result<(), StorageError> {
     target_arch = "riscv32",
     target_os = "none"
 ))]
+
+
+
+
+
+
 
 /// Exclusive RAM/ROM Flash owner; park other harts and quiesce XIP masters.
 /// write_page includes the commit marker; commit_page validates only the index, not an atomic commit.
@@ -428,6 +586,7 @@ impl StorageBackend for RiscvManagedKeyFlashStorage {
     target_os = "none"
 ))]
 impl RiscvFlashStorage {
+
     pub const fn new() -> Self {
         Self
     }
@@ -462,6 +621,8 @@ impl StorageBackend for RiscvFlashStorage {
     fn commit_page(&mut self, page: usize) -> Result<(), StorageError> {
         page_offset(page).map_err(|_| StorageError::WriteFailed)?;
 
+
+
         Ok(())
     }
 
@@ -481,6 +642,9 @@ impl StorageBackend for RiscvFlashStorage {
     target_os = "none"
 ))]
 
+
+
+
 /// Exclusive PIN journal with the same ROM/XIP and nonseparate commit contract.
 pub struct RiscvPinUvAuthFlashStorage;
 
@@ -490,6 +654,7 @@ pub struct RiscvPinUvAuthFlashStorage;
     target_os = "none"
 ))]
 impl RiscvPinUvAuthFlashStorage {
+
     pub const fn new() -> Self {
         Self
     }
@@ -606,9 +771,12 @@ pub type FlashBackedStorage<'d> = Storage<FlashStorage<'d>>;
     target_os = "none"
 ))]
 
+
+
+
 /// Shared HAL Flash owner; critical section does not replace required other-core/XIP exclusion.
 pub type SharedRpFlash<'d> =
-    Mutex<CriticalSectionRawMutex, RefCell<Flash<'d, peripherals::FLASH, Blocking, FLASH_SIZE>>>;
+    Mutex<FlashRawMutex, RefCell<Flash<'d, peripherals::FLASH, Blocking, FLASH_SIZE>>>;
 
 #[cfg(all(
     any(feature = "chip-rp2040", feature = "chip-rp235xa"),
@@ -698,6 +866,10 @@ impl manekey::transport::ble::BleBondStore for SharedBleBondFlashStorage<'_> {
 /// Credential view of the shared Flash owner; reserve dedicated journal sectors.
 pub struct SharedFlashStorage<'d> {
     flash: &'d SharedRpFlash<'d>,
+
+
+
+
 }
 
 #[cfg(all(
@@ -710,8 +882,15 @@ pub struct SharedFlashStorage<'d> {
     target_os = "none"
 ))]
 impl<'d> SharedFlashStorage<'d> {
+
     pub fn new(flash: &'d SharedRpFlash<'d>) -> Self {
-        Self { flash }
+        Self {
+            flash,
+
+
+
+
+        }
     }
 }
 
@@ -753,6 +932,18 @@ impl<'d> StorageBackend for SharedFlashStorage<'d> {
             })
             .map_err(|_| StorageError::WriteFailed)?;
 
+
+
+
+
+
+
+
+
+
+
+
+
         Ok(())
     }
 
@@ -766,6 +957,14 @@ impl<'d> StorageBackend for SharedFlashStorage<'d> {
             })
             .map_err(|_| StorageError::WriteFailed)?;
 
+
+
+
+
+
+
+
+
         Ok(())
     }
 
@@ -778,6 +977,11 @@ impl<'d> StorageBackend for SharedFlashStorage<'d> {
                     .blocking_erase(STORAGE_OFFSET as u32, end as u32)
             })
             .map_err(|_| StorageError::WriteFailed)?;
+
+
+
+
+
 
         Ok(())
     }
@@ -796,6 +1000,10 @@ impl<'d> StorageBackend for SharedFlashStorage<'d> {
 /// PIN view sharing the same serialized controller while reserving disjoint journal sectors.
 pub struct SharedPinUvAuthFlashStorage<'d> {
     flash: &'d SharedRpFlash<'d>,
+
+
+
+
 }
 
 #[cfg(all(
@@ -808,8 +1016,15 @@ pub struct SharedPinUvAuthFlashStorage<'d> {
     target_os = "none"
 ))]
 impl<'d> SharedPinUvAuthFlashStorage<'d> {
+
     pub fn new(flash: &'d SharedRpFlash<'d>) -> Self {
-        Self { flash }
+        Self {
+            flash,
+
+
+
+
+        }
     }
 }
 
@@ -848,6 +1063,18 @@ impl<'d> PinUvAuthPageBackend for SharedPinUvAuthFlashStorage<'d> {
             })
             .map_err(|_| PinStorageError::WriteFailed)?;
 
+
+
+
+
+
+
+
+
+
+
+
+
         Ok(())
     }
 
@@ -861,6 +1088,14 @@ impl<'d> PinUvAuthPageBackend for SharedPinUvAuthFlashStorage<'d> {
                     .blocking_write(offset as u32, &PAGE_COMMIT_MARKER)
             })
             .map_err(|_| PinStorageError::WriteFailed)?;
+
+
+
+
+
+
+
+
 
         Ok(())
     }

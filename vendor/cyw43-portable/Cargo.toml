@@ -49,9 +49,6 @@ src_base_git = "https://github.com/embassy-rs/embassy/blob/$COMMIT/cyw43/src/"
 target = "thumbv6m-none-eabi"
 features = ["defmt", "firmware-logs"]
 
-[package.metadata.docs.rs]
-features = ["defmt", "firmware-logs"]
-
 [features]
 defmt = ["dep:defmt", "heapless/defmt", "embassy-time/defmt", "bt-hci?/defmt", "embedded-io-async?/defmt"]
 log = ["dep:log", "dep:derive_more", "derive_more/display"]

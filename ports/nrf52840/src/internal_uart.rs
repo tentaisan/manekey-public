@@ -1,3 +1,4 @@
+
 use core::{
     cell::RefCell,
     sync::atomic::{AtomicBool, Ordering},
@@ -26,7 +27,15 @@ pub fn start() {
     }
 }
 pub fn read() -> Option<u8> {
-    critical_section::with(|cs| RX.borrow_ref_mut(cs).pop_front())
+    critical_section::with(|cs| {
+        let mut queue = RX.borrow_ref_mut(cs);
+        let front = queue.front_mut()?;
+        let byte = *front;
+
+        unsafe { core::ptr::write_volatile(front, 0) };
+        queue.pop_front();
+        Some(byte)
+    })
 }
 pub fn take_overflow() -> bool {
     OVERFLOW.swap(false, Ordering::AcqRel)
@@ -37,6 +46,51 @@ pub fn write(bytes: &[u8]) {
         crate::board::uart_write_byte(byte);
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[interrupt]
 fn UARTE0_UART0() {
@@ -51,6 +105,10 @@ fn UARTE0_UART0() {
         critical_section::with(|cs| {
             let mut queue = RX.borrow_ref_mut(cs);
             if queue.push_back(byte).is_err() {
+                for queued in queue.iter_mut() {
+
+                    unsafe { core::ptr::write_volatile(queued, 0) };
+                }
                 queue.clear();
                 OVERFLOW.store(true, Ordering::Release);
             }

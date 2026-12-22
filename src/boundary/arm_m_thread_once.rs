@@ -9,7 +9,8 @@ pub const UNPRIVILEGED_PSP_RETURN: u32 = 0xffff_fffd;
 // maps, an aligned writable PSP stack, and an SVC handler that clears CONTROL
 // and selects PRIVILEGED_MSP_RETURN only for a validated outstanding invocation.
 // The port must deny U access to FP registers; this primitive does not save FP state.
-// Interrupts remain enabled; their handlers must preserve the normal Cortex ABI.
+// This primitive does not change interrupt masks. Callers requiring interrupt
+// progress must check them before entry; handlers must preserve the Cortex ABI.
 pub unsafe fn run(entry: unsafe extern "C" fn(u32, u32) -> !, top: u32, a: u32, b: u32) {
     let ipsr: u32;
     let control: u32;

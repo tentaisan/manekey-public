@@ -1,3 +1,4 @@
+
 #[cfg(not(feature = "flash-managed-keys"))]
 use manekey::ctaphid::key_store::DerivedPrivateKeyStore;
 #[cfg(not(feature = "flash-managed-keys"))]
@@ -9,6 +10,36 @@ type Base = manekey::ctaphid::managed_key_store::ManagedPrivateKeyStore<
     Assets,
     manekey::ctaphid::crypto::SoftwareEs256,
 >;
+
+
+
+#[cfg(feature = "flash-managed-keys")]
+pub fn open_managed_pages<B, R, E>(
+    pages: B,
+    entropy: &mut E,
+    records: &mut manekey::ctaphid::storage::Storage<R>,
+) -> Result<
+    manekey::ctaphid::managed_key_store::ManagedPrivateKeyStore<
+        manekey::ctaphid::flash_key_storage::FlashKeyStorage<B>,
+        manekey::ctaphid::crypto::SoftwareEs256,
+    >,
+    (),
+>
+where
+    B: manekey::ctaphid::storage::StorageBackend,
+    R: manekey::ctaphid::storage::StorageBackend,
+    E: manekey::ctaphid::entropy::EntropySource,
+{
+    manekey::ctaphid::managed_key_open::open(
+        pages, records, entropy, manekey::ctaphid::hash::SoftwareSha256,
+        manekey::ctaphid::managed_key_open::Profile {
+            owner: *b"F4-FIDO1",
+            handle_domain: b"manekey-f411-flash-handle-v1",
+            prf_domain: b"manekey-f411-flash-prf-v1",
+        },
+        cfg!(any(feature = "flash-managed-key-setup", any()                              )),
+    ).map_err(|_| ())
+}
 
 #[cfg(any(
     all(feature = "ml-dsa-fips204", feature = "ml-dsa-native"),
@@ -36,8 +67,8 @@ pub type KeyStore =
 )))]
 pub type KeyStore = Base;
 
-/// Open once per dispatcher/boot; preserve private scratch and exclusive Flash ownership.
-/// Flash root protection is software/boundary-owned, not a hardware key vault.
+
+
 pub fn open<E: manekey::ctaphid::entropy::EntropySource>(
     flash: &'static crate::storage::SharedFlash,
     entropy: &mut E,
@@ -48,41 +79,10 @@ pub fn open<E: manekey::ctaphid::entropy::EntropySource>(
         let _ = records;
         let mut candidate = [0; 32];
         entropy.fill_entropy(&mut candidate).map_err(|_| ())?;
-        DerivedPrivateKeyStore::new(crate::storage::device_secret(flash, candidate))
+        DerivedPrivateKeyStore::new(crate::storage::device_secret(flash, candidate)?)
     };
     #[cfg(feature = "flash-managed-keys")]
-    let base = {
-        use manekey::ctaphid::{managed_key_store::ManagedKeyError, storage::MAX_RECORDS};
-        let mut empty = true;
-        for index in 0..MAX_RECORDS {
-            empty &= records
-                .load_record_checked(index)
-                .map_err(|_| ())?
-                .is_none();
-        }
-        let assets =
-            Assets::open(crate::storage::Journal::keys(flash), *b"F4-FIDO1").map_err(|_| ())?;
-        #[cfg(feature = "flash-managed-key-setup")]
-        let mut assets = assets;
-        if matches!(assets.load_root(), Err(ManagedKeyError::MissingAsset)) {
-            #[cfg(feature = "flash-managed-key-setup")]
-            assets.initialize_root(entropy, empty).map_err(|_| ())?;
-            #[cfg(not(feature = "flash-managed-key-setup"))]
-            return Err(());
-        }
-        let _ = (empty, entropy);
-        let root = assets.load_root().map_err(|_| ())?;
-        let mut base = Base::new(
-            assets,
-            root,
-            manekey::ctaphid::crypto::SoftwareEs256,
-            b"manekey-f411-flash-handle-v1",
-            b"manekey-f411-flash-prf-v1",
-        )
-        .map_err(|_| ())?;
-        base.reconcile(records).map_err(|_| ())?;
-        base
-    };
+    let base = open_managed_pages(crate::storage::Journal::keys(flash), entropy, records)?;
     #[cfg(feature = "ml-dsa-fips204")]
     let signature = manekey::ctaphid::pqc_signature_fips204::Fips204MlDsa44;
     #[cfg(feature = "ml-dsa-native")]

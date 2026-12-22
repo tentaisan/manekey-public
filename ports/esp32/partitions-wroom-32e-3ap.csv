@@ -1,0 +1,10 @@
+# Raw AP journals occupy the end of the old factory partition. Preserve FIDO partitions.
+nvs,data,nvs,0x9000,0x6000
+phy_init,data,phy,0xf000,0x1000
+factory,app,factory,0x10000,0x3dd000
+manekey_piv,data,nvs,0x3ed000,0x6000
+manekey_pgp,data,nvs,0x3f3000,0x6000
+key-assets,data,nvs,0x3f9000,0x2000
+manekey_pin,data,0x06,0x3fb000,0x2000
+manekey-bond,data,0x06,0x3fd000,0x1000
+manekey,data,0x06,0x3fe000,0x2000

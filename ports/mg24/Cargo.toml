@@ -1,0 +1,119 @@
+[package]
+name = "manekey-mg24"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+se-rng-probe = []
+shared-entropy-owner = ["dep:manekey"]
+shared-entropy-probe = ["se-rng-probe", "shared-entropy-owner"]
+ble-thread-rng-probe = ["shared-entropy-probe"]
+ble-ram-runtime-probe = ["ble-thread-rng-probe", "pskey-ffi"]
+ble-gatt-runtime-probe = ["ble-ram-runtime-probe"]
+ble-flash-runtime-probe = ["ble-gatt-runtime-probe"]
+up-physical = ["ble-flash-runtime-probe"]
+media-backend = ["dep:manekey", "dep:manekey-platform-support"]
+composite-existing-offline = ["media-backend", "manekey-platform-support/composite-media", "manekey-platform-support/openpgp-ecc-media"]
+composite-rsa-candidate = ["composite-existing-offline", "manekey-platform-support/openpgp-media"]
+composite-msc-candidate = ["composite-existing-offline", "runtime-msc"]
+composite-irq-candidate = ["composite-existing-offline"]
+composite-sdk-ffi-candidate = ["composite-msc-candidate"]
+composite-rtos-candidate = ["composite-sdk-ffi-candidate"]
+composite-rtos-entry-offline = ["composite-ecc-hse-offline", "composite-rtos-candidate"]
+composite-tz-frontend-offline = ["composite-existing-offline", "manekey/trustzone-nonsecure-image", "manekey/experimental-large-message-buffers"]
+composite-tz-ns-local-ble-offline = ["composite-tz-frontend-offline", "runtime-msc"]
+composite-tz-ns-irq-offline = ["composite-tz-ns-local-ble-offline"]
+composite-tz-ns-privileged-radio-offline = ["composite-tz-ns-irq-offline"]
+composite-tz-owner-offline = ["composite-sdk-ffi-candidate", "persistent-runtime", "manekey/trustzone-secure-layout", "manekey/experimental-large-message-buffers"]
+composite-tz-burtc-clock-offline = ["composite-tz-owner-offline"]
+composite-tz-relocated-manifest-offline = ["composite-tz-burtc-clock-offline"]
+composite-tz-relocated-runtime-offline = ["composite-tz-entry-offline", "composite-tz-relocated-manifest-offline", "shared-entropy-owner"]
+composite-tz-secure-layout-offline = ["composite-ecc-hse-offline", "composite-tz-owner-offline"]
+composite-tz-entry-offline = ["composite-tz-secure-layout-offline"]
+composite-entry-candidate = ["ble-persistent-runtime-probe", "composite-irq-candidate", "composite-sdk-ffi-candidate", "dep:embedded-alloc"]
+composite-mldsa-core = ["composite-entry-candidate", "manekey/experimental-ml-dsa-native-heap-scratch", "manekey/experimental-large-message-buffers"]
+composite-ecc-hse-offline = ["composite-mldsa-core", "up-physical", "hse-es256-offline-arm"]
+composite-ecc-hse-product-offline = ["composite-ecc-hse-offline"]
+composite-setup-candidate = ["composite-rsa-candidate", "manekey-platform-support/composite-batch-maintenance", "dep:embassy-sync"]
+composite-setup-entry-core = ["composite-entry-candidate", "composite-setup-candidate"]
+composite-ecc-setup-offline = ["composite-setup-entry-core", "up-physical"]
+composite-ecc-setup-product-offline = ["composite-ecc-setup-offline"]
+pskey-ffi = ["media-backend"]
+its-ffi = ["media-backend"]
+se-sdk-command = []
+hse-es256-candidate = ["dep:manekey", "dep:p256"]
+hse-es256-offline-arm = ["hse-es256-candidate"]
+its-ram-runtime-probe = ["ble-flash-runtime-probe", "its-ffi"]
+runtime-msc = []
+runtime-its-candidate = ["runtime-msc", "media-backend"]
+persistent-runtime = ["runtime-its-candidate", "pskey-ffi", "its-ffi"]
+ble-dma-fence-probe = ["its-ram-runtime-probe", "runtime-msc", "se-sdk-command"]
+ble-persistent-runtime-probe = ["ble-dma-fence-probe", "persistent-runtime"]
+
+[dependencies]
+cortex-m-rt = "0.7.5"
+
+[dependencies.cortex-m]
+version = "0.7.7"
+features = ["critical-section-single-core"]
+
+[dependencies.efr32mg24-hal]
+git = "https://github.com/bitscrafts/EFR32MG2X-RS"
+rev = "37a4bf5ba7768033ae122ce173d565a9d2bd63ae"
+
+[dependencies.manekey-interconnect]
+path = "../../crates/interconnect"
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+features = ["object-media"]
+optional = true
+
+[dependencies.embassy-sync]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+optional = true
+
+[dependencies.p256]
+version = "0.14"
+default-features = false
+features = ["ecdsa"]
+optional = true
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = 2
+
+[[bin]]
+name = "mg24_psa_rng_ram"
+path = "src/bin/products/mg24_composite.rs"
+required-features = ["composite-entry-candidate", "up-physical"]
+
+[[bin]]
+name = "mg24_tz_frontend_link"
+path = "src/bin/products/mg24_tz_frontend.rs"
+required-features = ["composite-tz-frontend-offline"]

@@ -1,0 +1,9 @@
+Original ManeKey integration code in this port is licensed under AGPL-3.0-only.
+The Nordic linking permission applies only to the listed original code and
+designated S132 inputs. See ../../LICENSE-NORDIC-LINKING-EXCEPTION.
+
+The nrf-softdevice interface library is based on nrf-softdevice 0.1.0 at
+upstream revision 9eb8045bd4f75b981972b12e0898ed1ac2302145. It retains its
+original MIT and Apache-2.0 license notices. ManeKey modified this copy for
+bounded polling and a limited number of active peripheral connections.
+The S132 bindings and controller retain their separate Nordic terms.

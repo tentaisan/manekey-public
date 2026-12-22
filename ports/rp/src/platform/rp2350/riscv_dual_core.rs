@@ -1,3 +1,5 @@
+
+
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use manekey::boundary::mailbox::{
@@ -20,6 +22,84 @@ static CORE1_XIP_PAUSE_OWNED: AtomicBool = AtomicBool::new(false);
 static CORE0_XIP_PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "riscv-dual-core-bootsel")]
 static CORE0_XIP_PAUSED: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "riscv-dual-core-bootsel")]
+static CORE0_XIP_PAUSE_OWNED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(feature = "riscv-dual-core-bootsel")]
+pub struct Core0XipPauseGuard {
+    _exclusive: (),
+}
+
+#[cfg(feature = "riscv-dual-core-bootsel")]
+impl Drop for Core0XipPauseGuard {
+    fn drop(&mut self) {
+        CORE0_XIP_PAUSE_REQUESTED.store(false, Ordering::Release);
+        hal::arch::sev();
+        CORE0_XIP_PAUSE_OWNED.store(false, Ordering::Release);
+    }
+}
+
+
+
+#[cfg(feature = "riscv-dual-core-bootsel")]
+pub fn request_core0_xip_pause() -> Option<Core0XipPauseGuard> {
+    CORE0_XIP_PAUSE_OWNED
+        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .ok()?;
+    let guard = Core0XipPauseGuard { _exclusive: () };
+    if !wait_for_pause_state(&CORE0_XIP_PAUSED, false) {
+        return None;
+    }
+    CORE0_XIP_PAUSE_REQUESTED.store(true, Ordering::Release);
+    hal::arch::sev();
+    if !wait_for_pause_state(&CORE0_XIP_PAUSED, true) {
+        return None;
+    }
+    Some(guard)
+}
+
+#[cfg(feature = "riscv-dual-core-bootsel")]
+#[derive(Clone, Copy)]
+pub struct Core0MutationGuard;
+
+
+#[cfg(feature = "riscv-dual-core-bootsel")]
+unsafe impl manekey_platform_support::guarded_storage::MutationGuard for Core0MutationGuard {
+    type Lease = Core0XipPauseGuard;
+    fn acquire(&self) -> Option<Self::Lease> {
+        request_core0_xip_pause()
+    }
+}
+
+
+
+
+
+#[cfg(feature = "riscv-dual-core-bootsel")]
+pub unsafe fn core1_guarded_storage<B>(
+    backend: B,
+) -> manekey_platform_support::guarded_storage::GuardedStorage<B, Core0MutationGuard> {
+    unsafe {
+        manekey_platform_support::guarded_storage::GuardedStorage::new(backend, Core0MutationGuard)
+    }
+}
+
+
+
+
+
+#[cfg(all(
+    feature = "riscv-dual-core-bootsel",
+    feature = "riscv-dual-core-guarded-object-media"
+))]
+pub unsafe fn core1_guarded_flash<F>(
+    flash: F,
+) -> manekey_platform_support::guarded_storage::GuardedFlash<F, Core0MutationGuard> {
+    unsafe {
+        manekey_platform_support::guarded_storage::GuardedFlash::new(flash, Core0MutationGuard)
+    }
+}
+
 
 /// Exclusive pause lease; drop releases the request and the next acquisition waits for acknowledgement withdrawal.
 pub struct Core1XipPauseGuard {
@@ -33,6 +113,7 @@ impl Drop for Core1XipPauseGuard {
         CORE1_XIP_PAUSE_OWNED.store(false, Ordering::Release);
     }
 }
+
 
 /// Reject overlapping leases and wait for the previous acknowledgement to clear before requesting a new pause.
 /// Acknowledgement covers core1 only; exclude DMA/debugger XIP access separately.
@@ -65,6 +146,7 @@ fn wait_for_pause_state(paused: &AtomicBool, expected: bool) -> bool {
     true
 }
 
+
 #[inline(never)]
 #[unsafe(link_section = ".data.ram_func")]
 /// Core1-only RAM parking loop; retain RAM placement and matching single-owner requester.
@@ -85,6 +167,7 @@ pub fn core1_park_for_xip_if_requested() {
     CORE1_XIP_PAUSED.store(true, Ordering::Release);
     while CORE1_XIP_PAUSE_REQUESTED.load(Ordering::Acquire) {
         unsafe {
+
             core::arch::asm!("slt x0, x0, x0", options(nomem, nostack));
         }
     }
@@ -99,6 +182,7 @@ pub fn core1_park_for_xip_if_requested() {
         }
     }
 }
+
 
 #[cfg(feature = "riscv-dual-core-bootsel")]
 #[inline(never)]
@@ -149,20 +233,10 @@ impl DualCoreBootselPresence {
     }
 
     fn button_pressed() -> bool {
-        if !wait_for_pause_state(&CORE0_XIP_PAUSED, false) {
+        let Some(_pause) = request_core0_xip_pause() else {
             return false;
-        }
-        CORE0_XIP_PAUSE_REQUESTED.store(true, Ordering::Release);
-        hal::arch::sev();
-        if !wait_for_pause_state(&CORE0_XIP_PAUSED, true) {
-            CORE0_XIP_PAUSE_REQUESTED.store(false, Ordering::Release);
-            hal::arch::sev();
-            return false;
-        }
-        let pressed = crate::platform::rp::user_interface::riscv_bootsel_pressed_single_hart();
-        CORE0_XIP_PAUSE_REQUESTED.store(false, Ordering::Release);
-        hal::arch::sev();
-        pressed
+        };
+        crate::platform::rp::user_interface::riscv_bootsel_pressed_single_hart()
     }
 }
 
@@ -191,6 +265,7 @@ impl UserPresenceInput for DualCoreBootselPresence {
         crate::platform::rp::user_interface::RP2350_RISCV_BOOTSEL_PRESENCE_CONFIG.input_info
     }
 }
+
 
 /// Single serialized mailbox client; sharing an endpoint does not provide client arbitration.
 pub struct RiscvPollingTransport<'a, const REQUEST: usize, const RESPONSE: usize> {
@@ -227,6 +302,7 @@ impl<const REQUEST: usize, const RESPONSE: usize> MailboxClientTransport
         }
     }
 }
+
 
 /// Low-active GPIO15 presence requiring initialized TIMER0 and pull-up input; timing uses microseconds.
 pub struct RawGpio15UserPresence {
@@ -305,6 +381,12 @@ fn fifo_read_timeout(fifo: &mut hal::sio::SioFifo, mut spins: u32) -> Option<u32
     }
     None
 }
+
+
+
+
+
+
 
 /// # Safety
 /// Exclusively own core1 reset/FIFO and valid aligned firmware-lifetime stack RAM; entry must not return.

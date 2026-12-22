@@ -18,6 +18,7 @@ unsafe extern "C" {
     fn clock_millis() -> f64;
 }
 
+
 /// Host callback must fill the entire output; failure has no fallback.
 pub struct HostEntropy;
 impl EntropySource for HostEntropy {
@@ -32,10 +33,12 @@ impl EntropySource for HostEntropy {
     }
 }
 
+
 /// Host monotonic time; the runtime must reject invalid clocks before issuing operations.
 pub struct HostClock;
 impl HostClock {
     pub fn checked_now_ms() -> Option<u64> {
+
         let now = unsafe { clock_millis() };
         (now.is_finite() && now >= 0.0 && now < u64::MAX as f64).then_some(now as u64)
     }
@@ -46,16 +49,14 @@ impl PinUvAuthTokenClock for HostClock {
     }
 }
 
+
 /// Domain 0 pages; host callbacks own synchronous persistence, exclusion and confidentiality.
 pub struct HostCredentialStorage;
 
 /// Domain 1 PIN pages; host storage must not alias credential pages.
 pub struct HostPinStorage;
 
-fn read(domain: u32, page: usize, output: &mut [u8]) -> bool {
-    if page >= STORAGE_PAGE_COUNT {
-        return false;
-    }
+pub(crate) fn read(domain: u32, page: usize, output: &mut [u8]) -> bool {
 
     let result = unsafe {
         page_read(
@@ -71,10 +72,7 @@ fn read(domain: u32, page: usize, output: &mut [u8]) -> bool {
     result == 1
 }
 
-fn write(domain: u32, page: usize, input: &[u8]) -> bool {
-    if page >= STORAGE_PAGE_COUNT {
-        return false;
-    }
+pub(crate) fn write(domain: u32, page: usize, input: &[u8]) -> bool {
 
     unsafe { page_write(domain, page as u32, input.as_ptr(), input.len() as u32) == 1 }
 }
@@ -85,7 +83,7 @@ impl StorageBackend for HostCredentialStorage {
         page: usize,
         output: &mut [u8; FLASH_SECTOR_SIZE],
     ) -> Result<(), StorageError> {
-        if read(0, page, output) {
+        if page < STORAGE_PAGE_COUNT && read(0, page, output) {
             Ok(())
         } else {
             Err(StorageError::ReadFailed)
@@ -96,7 +94,7 @@ impl StorageBackend for HostCredentialStorage {
         page: usize,
         input: &[u8; FLASH_SECTOR_SIZE],
     ) -> Result<(), StorageError> {
-        if write(0, page, input) {
+        if page < STORAGE_PAGE_COUNT && write(0, page, input) {
             Ok(())
         } else {
             Err(StorageError::WriteFailed)
@@ -122,7 +120,7 @@ impl PinUvAuthPageBackend for HostPinStorage {
         page: usize,
         output: &mut [u8; PIN_UV_AUTH_PAGE_SIZE],
     ) -> Result<(), PinStorageError> {
-        if read(1, page, output) {
+        if page < STORAGE_PAGE_COUNT && read(1, page, output) {
             Ok(())
         } else {
             Err(PinStorageError::ReadFailed)
@@ -133,7 +131,7 @@ impl PinUvAuthPageBackend for HostPinStorage {
         page: usize,
         input: &[u8; PIN_UV_AUTH_PAGE_SIZE],
     ) -> Result<(), PinStorageError> {
-        if write(1, page, input) {
+        if page < STORAGE_PAGE_COUNT && write(1, page, input) {
             Ok(())
         } else {
             Err(PinStorageError::WriteFailed)

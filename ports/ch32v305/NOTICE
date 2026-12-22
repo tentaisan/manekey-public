@@ -1,0 +1,6 @@
+Original ManeKey port integration is licensed under AGPL-3.0-only.
+Dependencies retain their own licenses and copyright notices.
+This notice does not relicense upstream code or vendor materials.
+
+The selected ch32-hal dependency uses bitmaps, which declares MPL-2.0+.
+Its license and applicable conditions remain in force independently.

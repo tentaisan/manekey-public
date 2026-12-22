@@ -9,6 +9,195 @@ pub const STATUS_INVALID: u32 = 2;
 pub const STATUS_FAILED: u32 = 3;
 pub const STATUS_DENIED: u32 = 4;
 
+
+pub const fn operation_permitted(operation: u32, allow_pairing: bool) -> bool {
+    match operation {
+        OP_LOAD => true,
+        OP_STORE | OP_CLEAR => allow_pairing,
+        _ => false,
+    }
+}
+
+
+
+pub fn load_record<S: crate::transport::ble::BleBondStore>(
+    store: &mut S,
+    output: &mut [u8; crate::transport::ble::BLE_BOND_RECORD_LEN],
+) -> u32 {
+    let mut found = None;
+    store.load_bonds(|bond| found = Some(bond));
+    match found {
+        Some(bond) => {
+            *output = bond.encode();
+            STATUS_OK
+        }
+        None => STATUS_NOT_FOUND,
+    }
+}
+
+
+pub fn store_record<S: crate::transport::ble::BleBondStore>(
+    store: &mut S,
+    encoded: &[u8; crate::transport::ble::BLE_BOND_RECORD_LEN],
+) -> u32 {
+    let Some(bond) = crate::transport::ble::StoredBleBond::decode(encoded) else {
+        return STATUS_INVALID;
+    };
+    if bond.is_bonded && store.store_bond(bond) {
+        STATUS_OK
+    } else {
+        STATUS_FAILED
+    }
+}
+
+
+pub fn process_update<S: crate::transport::ble::BleBondStore>(
+    store: &mut S,
+    operation: u32,
+    input: &[u8],
+) -> u32 {
+    match operation {
+        OP_STORE => match input.try_into() {
+            Ok(record) => store_record(store, record),
+            Err(_) => STATUS_INVALID,
+        },
+        OP_CLEAR if input.is_empty() => {
+            if store.clear_bonds() {
+                STATUS_OK
+            } else {
+                STATUS_FAILED
+            }
+        }
+        OP_CLEAR => STATUS_INVALID,
+        _ => STATUS_DENIED,
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(all(target_arch = "arm", target_os = "none"))]
 pub struct ArmBleBondGatewayStore {
     gateway_address: u32,

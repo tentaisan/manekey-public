@@ -1,0 +1,168 @@
+# Modified by ManeKey for the product build. See NOTICE.
+[package]
+name = "esp-storage"
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.95.0"
+description = "Access ESP32 flash, including encrypted read/write. Optionally implements esp-storage traits for unencrypted flash."
+keywords = ["embedded-storage", "esp32", "espressif", "no-std"]
+categories = ["embedded", "hardware-support", "no-std"]
+repository = "https://github.com/esp-rs/esp-hal"
+license = "MIT OR Apache-2.0"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[lib]
+bench = false
+doctest = false
+
+[dependencies]
+document-features = "0.2"
+
+[dependencies.embedded-storage]
+version = "0.3.1"
+optional = true
+
+[dependencies.procmacros]
+version = "0.22.0"
+package = "esp-hal-procmacros"
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+
+[dependencies.esp-hal]
+version = "~1.1.0"
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+optional = true
+
+[dependencies.esp-metadata-generated]
+version = "0.4.0"
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+
+[dependencies.esp-sync]
+version = "0.2.1"
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+optional = true
+
+[dependencies.esp-rom-sys]
+version = "~0.1"
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+optional = true
+
+[dependencies.defmt]
+version = "1.1"
+optional = true
+
+[dependencies.esp32]
+version = "0.40"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32c2]
+version = "0.29"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32c3]
+version = "0.32"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32c5]
+version = "0.2"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32c6]
+version = "0.23"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32c61]
+version = "0.3"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32h2]
+version = "0.19"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32s2]
+version = "0.31"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32s3]
+version = "0.35"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32s31]
+version = "0.1"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[dependencies.esp32p4]
+version = "0.2"
+features = ["critical-section"]
+optional = true
+git = "https://github.com/esp-rs/esp-pacs"
+rev = "32dd464"
+
+[build-dependencies.esp-metadata-generated]
+version = "0.4.0"
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+features = ["build-script"]
+
+[features]
+default = ["critical-section"]
+wroom-cooperative-flash = []
+critical-section = []
+bytewise-read = []
+embedded-storage = ["dep:embedded-storage"]
+defmt = ["dep:defmt"]
+esp32c2 = ["esp-hal/esp32c2", "esp-hal/unstable", "esp-rom-sys/esp32c2", "esp-sync/esp32c2", "dep:esp32c2"]
+esp32c3 = ["esp-hal/esp32c3", "esp-hal/unstable", "esp-rom-sys/esp32c3", "esp-sync/esp32c3", "dep:esp32c3"]
+esp32c5 = ["esp-hal/esp32c5", "esp-hal/unstable", "esp-rom-sys/esp32c5", "esp-sync/esp32c5", "dep:esp32c5"]
+esp32c6 = ["esp-hal/esp32c6", "esp-hal/unstable", "esp-rom-sys/esp32c6", "esp-sync/esp32c6", "dep:esp32c6"]
+esp32c61 = ["esp-hal/esp32c61", "esp-hal/unstable", "esp-rom-sys/esp32c61", "esp-sync/esp32c61", "dep:esp32c61"]
+esp32h2 = ["esp-hal/esp32h2", "esp-hal/unstable", "esp-rom-sys/esp32h2", "esp-sync/esp32h2", "dep:esp32h2"]
+esp32p4 = ["esp-hal/esp32p4", "esp-hal/unstable", "esp-rom-sys/esp32p4", "esp-sync/esp32p4", "dep:esp32p4"]
+esp32 = ["esp-hal/esp32", "esp-hal/unstable", "esp-rom-sys/esp32", "esp-sync/esp32", "dep:esp32"]
+esp32s2 = ["esp-hal/esp32s2", "esp-hal/unstable", "esp-rom-sys/esp32s2", "esp-sync/esp32s2", "dep:esp32s2"]
+esp32s3 = ["esp-hal/esp32s3", "esp-hal/unstable", "esp-rom-sys/esp32s3", "esp-sync/esp32s3", "dep:esp32s3"]
+esp32s31 = ["esp-hal/esp32s31", "esp-hal/unstable", "esp-rom-sys/esp32s31", "esp-sync/esp32s31", "dep:esp32s31"]
+emulation = []
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(test)"]

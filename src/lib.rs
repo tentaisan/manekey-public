@@ -37,8 +37,33 @@
 ))]
 compile_error!("small and experimental large CTAPHID message buffers are mutually exclusive");
 
+#[cfg(all(
+    feature = "ctaphid-small-message-buffers",
+    feature = "host-signature-buffers"
+))]
+compile_error!("small and host signature buffers are mutually exclusive");
+
+
+pub mod crypto_service;
+pub mod encoding;
+
 
 pub mod ctaphid;
+
+
+pub mod application;
+
+
+pub mod piv;
+
+
+pub mod openpgp;
+
+
+pub mod authorization;
+
+
+pub mod application_key;
 
 
 pub mod security;

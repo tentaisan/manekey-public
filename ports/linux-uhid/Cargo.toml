@@ -17,6 +17,42 @@ path = "../.."
 default-features = false
 features = ["std"]
 
+[dependencies.manekey-host-runtime]
+path = "../../crates/host-runtime"
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+features = ["alloc"]
+
+[dependencies.openssl]
+version = "=0.10.81"
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+optional = true
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.critical-section]
+version = "1"
+features = ["std"]
+optional = true
+
+[features]
+default = ["host-signatures"]
+pin-policy-experimental = []
+piv = ["dep:manekey-host-runtime"]
+openpgp = ["dep:manekey-host-runtime"]
+experimental-piv-pqc = ["piv", "manekey-host-runtime/experimental-piv-pqc"]
+composite = ["piv", "host-signatures", "manekey-host-runtime/composite"]
+persistent-puat-experimental = ["host-signatures", "manekey-host-runtime/persistent-puat-experimental", "dep:openssl"]
+host-signatures = ["dep:manekey-host-runtime", "manekey/host-signature-buffers", "manekey/hmac-secret-mc", "manekey/cred-blob"]
+
 [profile.release]
 opt-level = 3
 debug = 2
@@ -27,3 +63,13 @@ panic = "abort"
 [[bin]]
 name = "uhid-fido"
 path = "src/bin/products/uhid_fido.rs"
+
+[[bin]]
+name = "piv-ccid"
+path = "src/bin/products/piv_ccid.rs"
+required-features = ["piv"]
+
+[[bin]]
+name = "openpgp-card"
+path = "src/bin/products/openpgp_card.rs"
+required-features = ["openpgp"]

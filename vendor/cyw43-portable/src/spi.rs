@@ -1,3 +1,4 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 use core::slice;
 
 use aligned::{A4, Aligned};
@@ -74,13 +75,19 @@ where
 
         let val = self.readn(FUNC_BACKPLANE, bus_addr, len).await;
 
-        trace!("backplane_readn addr = {:08x} len = {} val = {:08x}", addr, len, val);
+        trace!(
+            "backplane_readn addr = {:08x} len = {} val = {:08x}",
+            addr, len, val
+        );
 
         val
     }
 
     async fn backplane_writen(&mut self, addr: u32, val: u32, len: u32) {
-        trace!("backplane_writen addr = {:08x} len = {} val = {:08x}", addr, len, val);
+        trace!(
+            "backplane_writen addr = {:08x} len = {} val = {:08x}",
+            addr, len, val
+        );
 
         self.backplane_set_window(addr).await;
 
@@ -130,7 +137,11 @@ where
         self.status = self.spi.cmd_read(cmd, &mut buf[..len]).await;
 
         // if we read from the backplane, the result is in the second word, after the response delay
-        if func == FUNC_BACKPLANE { buf[1] } else { buf[0] }
+        if func == FUNC_BACKPLANE {
+            buf[1]
+        } else {
+            buf[0]
+        }
     }
 
     async fn writen(&mut self, func: u8, addr: u32, val: u32, len: u32) {
@@ -185,7 +196,8 @@ where
         {}
 
         trace!("write REG_BUS_TEST_RW");
-        self.write32_swapped(FUNC_BUS, REG_BUS_TEST_RW, TEST_PATTERN).await;
+        self.write32_swapped(FUNC_BUS, REG_BUS_TEST_RW, TEST_PATTERN)
+            .await;
         let val = self.read32_swapped(FUNC_BUS, REG_BUS_TEST_RW).await;
         trace!("{:#x}", val);
         cmp(val, TEST_PATTERN).map_err(|_| crate::Error)?;
@@ -227,8 +239,12 @@ where
         cmp(val, TEST_PATTERN).map_err(|_| crate::Error)?;
 
         trace!("write SPI_RESP_DELAY_F1 CYW43_BACKPLANE_READ_PAD_LEN_BYTES");
-        self.write8(FUNC_BUS, SPI_RESP_DELAY_F1, WHD_BUS_SPI_BACKPLANE_READ_PADD_SIZE)
-            .await;
+        self.write8(
+            FUNC_BUS,
+            SPI_RESP_DELAY_F1,
+            WHD_BUS_SPI_BACKPLANE_READ_PADD_SIZE,
+        )
+        .await;
 
         // TODO: Make sure error interrupt bits are clear?
         // cyw43_write_reg_u8(self, BUS_FUNCTION, SPI_INTERRUPT_REGISTER, DATA_UNAVAILABLE | COMMAND_ERROR | DATA_ERROR | F1_OVERFLOW) != 0)
@@ -271,14 +287,20 @@ where
 
     async fn wlan_write(&mut self, buf: &mut Aligned<A4, [u8]>) -> crate::Result<()> {
         let len = buf.len() - 4;
-        buf[..4].copy_from_slice(&cmd_word(WRITE, INC_ADDR, FUNC_WLAN, 0, len as u32).to_le_bytes());
+        buf[..4]
+            .copy_from_slice(&cmd_word(WRITE, INC_ADDR, FUNC_WLAN, 0, len as u32).to_le_bytes());
 
         self.status = self.spi.cmd_write(slice32_ref(buf)).await;
 
         Ok(())
     }
 
-    async fn bp_read(&mut self, mut addr: u32, mut data: &mut [u8], buf: &mut Aligned<A4, [u8]>) -> crate::Result<()> {
+    async fn bp_read(
+        &mut self,
+        mut addr: u32,
+        mut data: &mut [u8],
+        buf: &mut Aligned<A4, [u8]>,
+    ) -> crate::Result<()> {
         trace!("bp_read addr = {:08x}", addr);
 
         // It seems the HW force-aligns the addr
@@ -292,7 +314,10 @@ where
             let window_offs = addr & BACKPLANE_ADDRESS_MASK;
             let window_remaining = BACKPLANE_WINDOW_SIZE - window_offs as usize;
 
-            let len = data.len().min(BACKPLANE_MAX_TRANSFER_SIZE).min(window_remaining);
+            let len = data
+                .len()
+                .min(BACKPLANE_MAX_TRANSFER_SIZE)
+                .min(window_remaining);
 
             self.backplane_set_window(addr).await;
 
@@ -315,7 +340,12 @@ where
         Ok(())
     }
 
-    async fn bp_write(&mut self, mut addr: u32, mut data: &[u8], buf: &mut Aligned<A4, [u8]>) -> crate::Result<()> {
+    async fn bp_write(
+        &mut self,
+        mut addr: u32,
+        mut data: &[u8],
+        buf: &mut Aligned<A4, [u8]>,
+    ) -> crate::Result<()> {
         trace!("bp_write addr = {:08x}", addr);
 
         // It seems the HW force-aligns the addr
@@ -329,7 +359,10 @@ where
             let window_offs = addr & BACKPLANE_ADDRESS_MASK;
             let window_remaining = BACKPLANE_WINDOW_SIZE - window_offs as usize;
 
-            let len = data.len().min(BACKPLANE_MAX_TRANSFER_SIZE).min(window_remaining);
+            let len = data
+                .len()
+                .min(BACKPLANE_MAX_TRANSFER_SIZE)
+                .min(window_remaining);
             buf[4..][..len].copy_from_slice(&data[..len]);
 
             self.backplane_set_window(addr).await;
@@ -337,7 +370,10 @@ where
             let cmd = cmd_word(WRITE, INC_ADDR, FUNC_BACKPLANE, window_offs, len as u32);
             slice32_mut(buf)[0] = cmd;
 
-            self.status = self.spi.cmd_write(&slice32_ref(buf)[..len.div_ceil(4) + 1]).await;
+            self.status = self
+                .spi
+                .cmd_write(&slice32_ref(buf)[..len.div_ceil(4) + 1])
+                .await;
 
             // Advance ptr.
             addr += len as u32;
@@ -416,5 +452,9 @@ fn swap16(x: u32) -> u32 {
 }
 
 fn cmd_word(write: bool, incr: bool, func: u8, addr: u32, len: u32) -> u32 {
-    (write as u32) << 31 | (incr as u32) << 30 | (func as u32 & 0b11) << 28 | (addr & 0x1FFFF) << 11 | (len & 0x7FF)
+    (write as u32) << 31
+        | (incr as u32) << 30
+        | (func as u32 & 0b11) << 28
+        | (addr & 0x1FFFF) << 11
+        | (len & 0x7FF)
 }

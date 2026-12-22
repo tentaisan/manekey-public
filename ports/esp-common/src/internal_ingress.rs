@@ -1,3 +1,8 @@
+
+
+
+
+
 use manekey::{
     ctaphid::trusted::TrustedBackend,
     frontend::{
@@ -7,6 +12,8 @@ use manekey::{
 };
 
 use crate::ingress::SharedArbiter;
+
+
 
 /// Cooperative copied framing; port owns byte I/O, IRQ/DMA and authentication beyond CRC.
 pub struct SharedInternalIngressFrontend<T: TrustedBackend + 'static, const MAX_FRAME: usize> {
@@ -28,6 +35,7 @@ impl<T: TrustedBackend + 'static, const MAX_FRAME: usize>
         self.frontend.channel()
     }
 
+
     pub fn poll_cancel(&mut self) -> bool {
         self.arbiter
             .lock(|cell| self.frontend.poll_cancel(&mut cell.borrow_mut()))
@@ -36,6 +44,13 @@ impl<T: TrustedBackend + 'static, const MAX_FRAME: usize>
     pub fn discard_partial_frame(&mut self) {
         self.frontend.discard_partial_frame();
     }
+
+
+    pub fn disconnect(&mut self) {
+        self.arbiter
+            .lock(|cell| self.frontend.disconnect(&mut cell.borrow_mut()));
+    }
+
 
     pub fn push_byte(
         &mut self,
@@ -48,6 +63,7 @@ impl<T: TrustedBackend + 'static, const MAX_FRAME: usize>
         })
     }
 }
+
 
 /// Serialized UART adapter; partial/failed writes are not reported as peer delivery or retried atomically.
 pub async fn run_internal_uart<T: TrustedBackend + 'static, const MAX_FRAME: usize>(

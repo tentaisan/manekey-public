@@ -53,3 +53,13 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+The 3AP profiles provide FIDO, PIV and OpenPGP Card. Direct and Task
+profiles use BLE and Internal UART. The experimental PMP profile uses
+Internal UART with separate frontend and trusted execution.
+Use `partitions-3ap.csv` for these profiles.
+
+For first-time provisioning over a trusted local UART, build `esp32c6_3ap_setup`
+with `c6-setup,log-jtag-serial` and use GPIO2 for physical confirmation.

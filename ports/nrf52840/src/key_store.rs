@@ -38,6 +38,7 @@ pub type SelectedClassicalPrivateKeyStore =
     >;
 
 #[cfg(feature = "nrf-flash-managed-keys")]
+#[cfg_attr(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-mpu-ecc-trial"), inline(never))]
 /// Open with exclusive private Flash/CryptoCell ownership and matching SoftDevice storage mode.
 /// Flash-backed root protection is software/boundary-owned, not a hardware key vault.
 pub(crate) fn open_managed<
@@ -120,6 +121,8 @@ pub fn wrap_private_key_store(store: SelectedClassicalPrivateKeyStore) -> Select
 pub fn selected_private_key_store(ficr: FICR, log: fn(&str)) -> SelectedPrivateKeyStore {
     log("key-store=nrf-cryptocell-derived\r\n");
     let device_id = nrf_device_id(&ficr);
+
+
 
     let sha256 = unsafe { Cc310Sha256::new_unchecked() };
     wrap_private_key_store(

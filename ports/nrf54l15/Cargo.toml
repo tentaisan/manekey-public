@@ -11,6 +11,23 @@ autobenches = false
 readme = false
 
 [features]
+nrf54-tz-3ap-secure-core = ["nrf54-3ap-owner-core", "trustzone-secure-uart-product", "trustzone-large-layout", "cracen-sha256", "cracen-pka-cleanup-experimental", "cracen-aes256", "manekey/p256-external-point", "manekey/card-external-sha256", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-external-modexp", "manekey-mbedtls-rsa/limit-rsa-2048", "experimental-ml-dsa-mldsa-native", "manekey/sha2-zeroize"]
+nrf54-tz-3ap-secure-candidate = ["nrf54-tz-3ap-secure-core", "trustzone-secure-uart-user-key"]
+nrf54-tz-3ap-ns-core = ["trustzone-nonsecure-uart-product", "trustzone-large-layout", "experimental-ml-dsa-mldsa-native"]
+nrf54-tz-3ap-ns-candidate = ["nrf54-tz-3ap-ns-core"]
+nrf54-3ap-ble-layout = ["ble", "dep:manekey-platform-support", "dep:manekey-mbedtls-rsa", "dep:embedded-alloc"]
+nrf54-3ap-ble-media = ["nrf54-3ap-ble-layout", "manekey/object-snapshot-all-heap", "manekey/object-journal-heap-scratch"]
+nrf54-3ap-owner-core = ["runtime", "dep:manekey-platform-support", "dep:manekey-mbedtls-rsa", "dep:embedded-alloc", "manekey/object-snapshot-all-heap", "manekey/object-journal-heap-scratch", "flash-managed-keys"]
+nrf54-3ap-composite = ["nrf54-3ap-owner-core", "nrf54-3ap-ble-media", "ble-virtual-hid-experimental"]
+nrf54-3ap-candidate = ["runtime", "nrf54-3ap-composite", "nrf54l15-dual-task", "nrf54-3ap-hw-p256", "nrf54-3ap-hw-sha", "nrf54-3ap-rsa-hw", "cracen-aes256", "ble-security", "ble-bonded-only", "ble-notify-pacing", "experimental-ml-dsa-mldsa-native", "manekey/sha2-zeroize"]
+nrf54-3ap-direct-candidate = ["runtime", "nrf54-3ap-composite", "nrf54-3ap-hw-p256", "nrf54-3ap-hw-sha", "nrf54-3ap-rsa-hw", "cracen-aes256", "ble-security", "ble-bonded-only", "ble-notify-pacing", "experimental-ml-dsa-mldsa-native", "manekey/sha2-zeroize"]
+nrf54-3ap-task-candidate = ["nrf54-3ap-candidate"]
+nrf54-3ap-setup-candidate = ["nrf54-3ap-candidate", "manekey-platform-support/composite-batch-maintenance"]
+nrf54-3ap-hw-p256 = ["nrf54-3ap-composite", "cracen-p256-experimental", "manekey/p256-external-point"]
+nrf54-3ap-hw-sha = ["nrf54-3ap-composite", "cracen-sha256", "manekey/card-external-sha256"]
+cracen-pka-cleanup-experimental = ["cracen-p256-experimental"]
+nrf54-3ap-rsa-deadline = ["nrf54-3ap-composite", "manekey-mbedtls-rsa/cooperative-provider"]
+nrf54-3ap-rsa-hw = ["nrf54-3ap-rsa-deadline", "cracen-pka-cleanup-experimental", "manekey-mbedtls-rsa/experimental-external-modexp", "manekey-mbedtls-rsa/limit-rsa-2048"]
 default = ["log-cdc", "runtime", "standalone-critical-section"]
 log-cdc = []
 standalone-critical-section = ["cortex-m/critical-section-single-core"]
@@ -89,6 +106,22 @@ features = ["embassy-crypto-aes128-ecb", "embassy-crypto-aes128-cmac", "embassy-
 [dependencies.manekey]
 path = "../.."
 default-features = false
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+features = ["composite-media"]
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
 
 [dependencies.manekey-fips204-scratch]
 path = "../../crates/crypto/fips204-scratch"
@@ -202,6 +235,21 @@ branch = "main"
 name = "nrf54l15_ble_fido"
 path = "src/bin/products/nrf54l15_ble_fido.rs"
 required-features = ["ble"]
+
+[[bin]]
+name = "nrf54l15_ble_3ap_direct_candidate"
+path = "src/bin/products/nrf54l15_ble_3ap_candidate.rs"
+required-features = ["nrf54-3ap-direct-candidate"]
+
+[[bin]]
+name = "nrf54l15_ble_3ap_task_candidate"
+path = "src/bin/products/nrf54l15_ble_3ap_candidate.rs"
+required-features = ["nrf54-3ap-task-candidate"]
+
+[[bin]]
+name = "nrf54l15_3ap_setup_candidate"
+path = "src/bin/products/nrf54l15_3ap_setup_candidate.rs"
+required-features = ["nrf54-3ap-setup-candidate"]
 
 [[bin]]
 name = "nrf54l15_tz_uart_secure_product"

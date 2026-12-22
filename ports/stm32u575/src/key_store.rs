@@ -1,3 +1,4 @@
+
 use crate::{
     crypto,
     storage::{Journal, SharedFlash},
@@ -49,36 +50,19 @@ pub fn open<E: EntropySource>(
     };
     #[cfg(feature = "flash-managed-keys")]
     let base = {
-        use manekey::ctaphid::{managed_key_store::ManagedKeyError, storage::MAX_RECORDS};
-        let mut empty = true;
-        for index in 0..MAX_RECORDS {
-            empty &= records
-                .load_record_checked(index)
-                .map_err(|_| ())?
-                .is_none();
-        }
-        let assets = Assets::open(Journal::keys(flash), *b"U5-FIDO1").map_err(|_| ())?;
-        #[cfg(feature = "flash-managed-key-setup")]
-        let mut assets = assets;
-        if matches!(assets.load_root(), Err(ManagedKeyError::MissingAsset)) {
-            #[cfg(feature = "flash-managed-key-setup")]
-            assets.initialize_root(entropy, empty).map_err(|_| ())?;
-            #[cfg(not(feature = "flash-managed-key-setup"))]
-            return Err(());
-        }
-        let _ = (empty, entropy);
-        let root = assets.load_root().map_err(|_| ())?;
-        let mut base = Base::new_with_hash(
-            assets,
-            root,
-            manekey::ctaphid::crypto::SoftwareEs256,
-            b"manekey-u575-flash-handle-v1",
-            b"manekey-u575-flash-prf-v1",
+        manekey::ctaphid::managed_key_open::open(
+            Journal::keys(flash),
+            records,
+            entropy,
             crypto::hash_backend(),
+            manekey::ctaphid::managed_key_open::Profile {
+                owner: *b"U5-FIDO1",
+                handle_domain: b"manekey-u575-flash-handle-v1",
+                prf_domain: b"manekey-u575-flash-prf-v1",
+            },
+            cfg!(feature = "flash-managed-key-setup"),
         )
-        .map_err(|_| ())?;
-        base.reconcile(records).map_err(|_| ())?;
-        base
+        .map_err(|_| ())?
     };
     #[cfg(feature = "experimental-ml-dsa-fips204")]
     {

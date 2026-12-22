@@ -1,3 +1,5 @@
+
+
 use core::cell::RefCell;
 
 use critical_section::Mutex;
@@ -13,11 +15,17 @@ static SHARED_RNG: StaticCell<SharedRngCell> = StaticCell::new();
 #[cfg(feature = "ble-security")]
 static EMBASSY_CRYPTO_RNG: Mutex<RefCell<Option<SharedNrf54Rng>>> = Mutex::new(RefCell::new(None));
 
+
 #[derive(Clone, Copy)]
 /// Serialized CRACEN RNG handle; exclude independent peripheral owners and reentry.
 pub struct SharedNrf54Rng {
     inner: &'static SharedRngCell,
 }
+
+
+
+
+
 
 /// Initialize once before controller/CTAP/LESC use; keep the RNG runtime active.
 pub fn init_shared_rng(rng: rng::Rng<'static, Blocking>) -> SharedNrf54Rng {
@@ -30,6 +38,9 @@ pub fn init_shared_rng(rng: rng::Rng<'static, Blocking>) -> SharedNrf54Rng {
     });
     shared
 }
+
+
+
 
 #[cfg(feature = "ble-security")]
 struct Nrf54EmbassyCryptoRng;
@@ -72,6 +83,8 @@ impl RngCore for SharedNrf54Rng {
 
 impl rand_core_06::CryptoRng for SharedNrf54Rng {}
 
+
+
 impl rand_core_09::RngCore for SharedNrf54Rng {
     fn next_u32(&mut self) -> u32 {
         critical_section::with(|cs| self.inner.borrow_ref_mut(cs).next_u32())
@@ -88,6 +101,8 @@ impl rand_core_09::RngCore for SharedNrf54Rng {
 
 impl rand_core_09::CryptoRng for SharedNrf54Rng {}
 
+
+#[derive(Clone, Copy)]
 pub struct Nrf54EntropySource(pub SharedNrf54Rng);
 
 impl EntropySource for Nrf54EntropySource {

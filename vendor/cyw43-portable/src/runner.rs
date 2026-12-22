@@ -1,3 +1,4 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 use core::sync::atomic::AtomicBool;
 use core::sync::atomic::Ordering::Relaxed;
 
@@ -9,7 +10,8 @@ use embassy_time::Duration;
 use sdio::sdio::{CCCR_INT_ENABLE, CCCR_IO_ENABLE, CCCR_IO_READY};
 
 use crate::chip::{
-    check_device_core_is_up, chip_specific_socsram_init, disable_device_core, reset_core, reset_device_core,
+    check_device_core_is_up, chip_specific_socsram_init, disable_device_core, reset_core,
+    reset_device_core,
 };
 use crate::consts::*;
 use crate::events::{Event, Events, Status};
@@ -52,8 +54,18 @@ pub(crate) trait SealedBus {
     async fn wlan_read(&mut self, buf: &mut Aligned<A4, [u8]>) -> crate::Result<()>;
     /// The first 4 bytes of this buffer are reserved for the cmd word
     async fn wlan_write(&mut self, buf: &mut Aligned<A4, [u8]>) -> crate::Result<()>;
-    async fn bp_read(&mut self, addr: u32, data: &mut [u8], buf: &mut Aligned<A4, [u8]>) -> crate::Result<()>;
-    async fn bp_write(&mut self, addr: u32, data: &[u8], buf: &mut Aligned<A4, [u8]>) -> crate::Result<()>;
+    async fn bp_read(
+        &mut self,
+        addr: u32,
+        data: &mut [u8],
+        buf: &mut Aligned<A4, [u8]>,
+    ) -> crate::Result<()>;
+    async fn bp_write(
+        &mut self,
+        addr: u32,
+        data: &[u8],
+        buf: &mut Aligned<A4, [u8]>,
+    ) -> crate::Result<()>;
     async fn bp_read8(&mut self, addr: u32) -> u8;
     async fn bp_write8(&mut self, addr: u32, val: u8);
     async fn bp_read16(&mut self, addr: u32) -> u16;
@@ -82,11 +94,20 @@ impl<T: SealedBus> Bus for T {}
 
 async fn wake_bus(bus: &mut impl Bus) -> crate::Result<()> {
     if matches!(bus.bus_type(), BusType::Sdio) {
-        bus.write8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR, BACKPLANE_HT_AVAIL_REQ)
-            .await;
+        bus.write8(
+            FUNC_BACKPLANE,
+            REG_BACKPLANE_CHIP_CLOCK_CSR,
+            BACKPLANE_HT_AVAIL_REQ,
+        )
+        .await;
 
         try_until(
-            async || bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR).await & BACKPLANE_HT_AVAIL_REQ << 3 != 0,
+            async || {
+                bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR)
+                    .await
+                    & BACKPLANE_HT_AVAIL_REQ << 3
+                    != 0
+            },
             Duration::from_millis(5),
         )
         .await
@@ -106,13 +127,21 @@ async fn wlan_read(
     if wake {
         wake_bus(bus).await?;
     }
-    bus.wlan_read(&mut buf[start..][..len]).await.ctx("wlan_read failed")
+    bus.wlan_read(&mut buf[start..][..len])
+        .await
+        .ctx("wlan_read failed")
 }
 
 /// The first 4 bytes of this buffer are reserved for the cmd word
-async fn wlan_write(bus: &mut impl Bus, buf: &mut Aligned<A4, [u8]>, len: usize) -> crate::Result<()> {
+async fn wlan_write(
+    bus: &mut impl Bus,
+    buf: &mut Aligned<A4, [u8]>,
+    len: usize,
+) -> crate::Result<()> {
     wake_bus(bus).await?;
-    bus.wlan_write(&mut buf[..4 + len]).await.ctx("wlan_write failed")
+    bus.wlan_write(&mut buf[..4 + len])
+        .await
+        .ctx("wlan_write failed")
 }
 
 /// Driver communicating with the WiFi chip.
@@ -188,15 +217,20 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
         }
 
         fn sample_checksum(data: &[u8]) -> u32 {
-            data.iter()
-                .fold(0u32, |acc, &b| acc.wrapping_mul(33).wrapping_add(u32::from(b)))
+            data.iter().fold(0u32, |acc, &b| {
+                acc.wrapping_mul(33).wrapping_add(u32::from(b))
+            })
         }
 
         const SAMPLE_LEN: usize = 16;
         const CHECKSUM_LEN: usize = 64;
 
         if data.len() < SAMPLE_LEN {
-            debug!("{} verify skipped: image too small ({} bytes)", label, data.len());
+            debug!(
+                "{} verify skipped: image too small ({} bytes)",
+                label,
+                data.len()
+            );
             return Ok(());
         }
 
@@ -215,7 +249,8 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
         }
 
         for &offset in &offsets[..offset_count] {
-            let actual = bp_read_bytes::<BUS, SAMPLE_LEN>(&mut self.bus, addr + offset as u32, buf).await?;
+            let actual =
+                bp_read_bytes::<BUS, SAMPLE_LEN>(&mut self.bus, addr + offset as u32, buf).await?;
             let expected = &data[offset..offset + SAMPLE_LEN];
             let ok = &actual[..] == expected;
             debug!(
@@ -261,7 +296,11 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
             );
 
             if exp_sum != got_sum || actual != expected {
-                return err!("{} chunk verify failed @{:08x}", label, addr + offset as u32);
+                return err!(
+                    "{} chunk verify failed @{:08x}",
+                    label,
+                    addr + offset as u32
+                );
             }
         }
 
@@ -299,7 +338,11 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
     async fn enable_sdio_interrupts(&mut self) {
         // 1. Enable separated interrupt routing (required for mailbox + SDPCM)
         self.bus
-            .write8(FUNC_BUS, SDIOD_SEP_INT_CTL, SEP_INTR_CTL_EN | SEP_INTR_CTL_MASK)
+            .write8(
+                FUNC_BUS,
+                SDIOD_SEP_INT_CTL,
+                SEP_INTR_CTL_EN | SEP_INTR_CTL_MASK,
+            )
             .await;
 
         // 2. Unmask all host-visible SDIOD interrupt sources
@@ -315,7 +358,9 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
 
         // 4. Enable SDIO CCCR interrupt signaling (F0 INT_ENABLE)
         //    Bit 0 = master interrupt enable
-        self.bus.write8(FUNC_BUS, CCCR_INT_ENABLE, CCCR_INT_ENABLE_MASTER).await;
+        self.bus
+            .write8(FUNC_BUS, CCCR_INT_ENABLE, CCCR_INT_ENABLE_MASTER)
+            .await;
     }
 
     async fn read_chip_id_sdio(&mut self) -> u16 {
@@ -373,11 +418,17 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
 
             let addr_low = self.bus.read8(FUNC_BACKPLANE, SBSDIO_FUNC1_SBADDRLOW).await as u32;
             let addr_mid = self.bus.read8(FUNC_BACKPLANE, SBSDIO_FUNC1_SBADDRMID).await as u32;
-            let addr_high = self.bus.read8(FUNC_BACKPLANE, SBSDIO_FUNC1_SBADDRHIGH).await as u32;
+            let addr_high = self
+                .bus
+                .read8(FUNC_BACKPLANE, SBSDIO_FUNC1_SBADDRHIGH)
+                .await as u32;
 
-            let reg_addr = ((addr_low << 8) | (addr_mid << 16) | (addr_high << 24)) + SDIO_CORE_CHIPID_REG;
+            let reg_addr =
+                ((addr_low << 8) | (addr_mid << 16) | (addr_high << 24)) + SDIO_CORE_CHIPID_REG;
 
-            self.bus.write8(FUNC_BACKPLANE, SBSDIO_DEVICE_CTL, devctrl).await;
+            self.bus
+                .write8(FUNC_BACKPLANE, SBSDIO_DEVICE_CTL, devctrl)
+                .await;
 
             self.bus.bp_read16(reg_addr).await
         } else {
@@ -388,14 +439,26 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
     async fn init_cyw43439(&mut self) -> crate::Result<()> {
         if matches!(self.bus.bus_type(), BusType::Sdio) {
             self.bus
-                .write8(FUNC_BACKPLANE, SDIO_SLEEP_CSR, SBSDIO_SLPCSR_KEEP_WL_KS as u8)
+                .write8(
+                    FUNC_BACKPLANE,
+                    SDIO_SLEEP_CSR,
+                    SBSDIO_SLPCSR_KEEP_WL_KS as u8,
+                )
                 .await;
 
             self.bus
-                .write8(FUNC_BACKPLANE, SDIO_SLEEP_CSR, SBSDIO_SLPCSR_KEEP_WL_KS as u8)
+                .write8(
+                    FUNC_BACKPLANE,
+                    SDIO_SLEEP_CSR,
+                    SBSDIO_SLPCSR_KEEP_WL_KS as u8,
+                )
                 .await;
 
-            assert!(self.bus.read8(FUNC_BACKPLANE, SDIO_SLEEP_CSR).await & SBSDIO_SLPCSR_KEEP_WL_KS as u8 != 0);
+            assert!(
+                self.bus.read8(FUNC_BACKPLANE, SDIO_SLEEP_CSR).await
+                    & SBSDIO_SLPCSR_KEEP_WL_KS as u8
+                    != 0
+            );
         }
 
         // Some random configs related to sleep.
@@ -417,7 +480,9 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
 
         // clear pulls
         debug!("clear pad pulls");
-        self.bus.write8(FUNC_BACKPLANE, REG_BACKPLANE_PULL_UP, 0).await;
+        self.bus
+            .write8(FUNC_BACKPLANE, REG_BACKPLANE_PULL_UP, 0)
+            .await;
         let _ = self.bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_PULL_UP).await;
 
         // start HT clock
@@ -427,7 +492,13 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
         debug!("waiting for HT clock...");
 
         try_until(
-            async || self.bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR).await & 0x80 != 0,
+            async || {
+                self.bus
+                    .read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR)
+                    .await
+                    & 0x80
+                    != 0
+            },
             Duration::from_millis(500),
         )
         .await
@@ -439,7 +510,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
     }
 
     async fn init_cyw4373(&mut self) -> crate::Result<()> {
-        let wakeup_ctrl = self.bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_WAKEUP_CTRL).await;
+        let wakeup_ctrl = self
+            .bus
+            .read8(FUNC_BACKPLANE, REG_BACKPLANE_WAKEUP_CTRL)
+            .await;
         self.bus
             .write8(
                 FUNC_BACKPLANE,
@@ -456,7 +530,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
             )
             .await;
 
-        let sleep_csr = self.bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_SLEEP_CSR).await;
+        let sleep_csr = self
+            .bus
+            .read8(FUNC_BACKPLANE, REG_BACKPLANE_SLEEP_CSR)
+            .await;
         if sleep_csr & SBSDIO_SLPCSR_KEEP_WL_KS as u8 == 0 {
             self.bus
                 .write8(
@@ -490,7 +567,11 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
         match self.bus.bus_type() {
             BusType::Spi => {
                 self.bus
-                    .write8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR, BACKPLANE_ALP_AVAIL_REQ)
+                    .write8(
+                        FUNC_BACKPLANE,
+                        REG_BACKPLANE_CHIP_CLOCK_CSR,
+                        BACKPLANE_ALP_AVAIL_REQ,
+                    )
                     .await;
 
                 // Not present in whd driver
@@ -498,7 +579,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                 self.bus
                     .write8(FUNC_BACKPLANE, REG_BACKPLANE_FUNCTION2_WATERMARK, 0x10)
                     .await;
-                let watermark = self.bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_FUNCTION2_WATERMARK).await;
+                let watermark = self
+                    .bus
+                    .read8(FUNC_BACKPLANE, REG_BACKPLANE_FUNCTION2_WATERMARK)
+                    .await;
                 debug!("watermark = {:02x}", watermark);
                 assert!(watermark == 0x10);
             }
@@ -507,7 +591,9 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                     .write8(
                         FUNC_BACKPLANE,
                         REG_BACKPLANE_CHIP_CLOCK_CSR,
-                        BACKPLANE_FORCE_HW_CLKREQ_OFF | BACKPLANE_ALP_AVAIL_REQ | BACKPLANE_FORCE_ALP,
+                        BACKPLANE_FORCE_HW_CLKREQ_OFF
+                            | BACKPLANE_ALP_AVAIL_REQ
+                            | BACKPLANE_FORCE_ALP,
                     )
                     .await;
             }
@@ -515,7 +601,13 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
 
         debug!("waiting for clock...");
         try_until(
-            async || self.bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR).await & BACKPLANE_ALP_AVAIL != 0,
+            async || {
+                self.bus
+                    .read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR)
+                    .await
+                    & BACKPLANE_ALP_AVAIL
+                    != 0
+            },
             Duration::from_millis(100),
         )
         .await
@@ -525,7 +617,9 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
 
         // clear request for ALP
         debug!("clear request for ALP");
-        self.bus.write8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR, 0).await;
+        self.bus
+            .write8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR, 0)
+            .await;
 
         let chip_id = match BUS::TYPE {
             BusType::Spi => self.bus.bp_read16(CHIPCOMMON_BASE_ADDRESS).await,
@@ -554,7 +648,8 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
             .bp_write(ram_addr, wifi_fw, &mut buf)
             .await
             .ctx("failed to write fw")?;
-        self.verify_download("FW", ram_addr, wifi_fw, &mut buf).await?;
+        self.verify_download("FW", ram_addr, wifi_fw, &mut buf)
+            .await?;
         if ram_addr != 0 {
             self.write_reset_instruction(wifi_fw).await?;
         }
@@ -566,7 +661,8 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
             .bp_write(nvram_addr, nvram, &mut buf)
             .await
             .ctx("failed to write nvram")?;
-        self.verify_download("NVRAM", nvram_addr, nvram, &mut buf).await?;
+        self.verify_download("NVRAM", nvram_addr, nvram, &mut buf)
+            .await?;
 
         let nvram_len_words = nvram_len as u32 / 4;
         let nvram_len_magic = (!nvram_len_words << 16) | nvram_len_words;
@@ -608,7 +704,13 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
 
         debug!("waiting for HT clock...");
         try_until(
-            async || self.bus.read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR).await & 0x80 != 0,
+            async || {
+                self.bus
+                    .read8(FUNC_BACKPLANE, REG_BACKPLANE_CHIP_CLOCK_CSR)
+                    .await
+                    & 0x80
+                    != 0
+            },
             Duration::from_millis(500),
         )
         .await
@@ -617,19 +719,29 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
         // "Set up the interrupt mask and enable interrupts"
         debug!("setup interrupt mask");
         self.bus
-            .bp_write32(self.chip.sdiod_core_base_address() + SDIO_INT_HOST_MASK, I_HMB_SW_MASK)
+            .bp_write32(
+                self.chip.sdiod_core_base_address() + SDIO_INT_HOST_MASK,
+                I_HMB_SW_MASK,
+            )
             .await;
 
         match self.bus.bus_type() {
             BusType::Sdio => {
                 self.bus
-                    .bp_write8(self.chip.sdiod_core_base_address() + SDIO_FUNCTION_INT_MASK, 2 | 1)
+                    .bp_write8(
+                        self.chip.sdiod_core_base_address() + SDIO_FUNCTION_INT_MASK,
+                        2 | 1,
+                    )
                     .await;
 
                 // "Lower F2 Watermark to avoid DMA Hang in F2 when SD Clock is stopped."
                 // Sounds scary...
                 self.bus
-                    .write8(FUNC_BACKPLANE, REG_BACKPLANE_FUNCTION2_WATERMARK, SDIO_F2_WATERMARK)
+                    .write8(
+                        FUNC_BACKPLANE,
+                        REG_BACKPLANE_FUNCTION2_WATERMARK,
+                        SDIO_F2_WATERMARK,
+                    )
                     .await;
             }
 
@@ -652,7 +764,11 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                 // "Lower F2 Watermark to avoid DMA Hang in F2 when SD Clock is stopped."
                 // Sounds scary...
                 self.bus
-                    .write8(FUNC_BACKPLANE, REG_BACKPLANE_FUNCTION2_WATERMARK, SPI_F2_WATERMARK)
+                    .write8(
+                        FUNC_BACKPLANE,
+                        REG_BACKPLANE_FUNCTION2_WATERMARK,
+                        SPI_F2_WATERMARK,
+                    )
                     .await;
             }
         }
@@ -661,8 +777,12 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
         debug!("waiting for F2 to be ready...");
         try_until(
             async || match self.bus.bus_type() {
-                BusType::Sdio => self.bus.read8(FUNC_BUS, CCCR_IO_READY).await as u32 & SDIO_FUNC_READY_2 != 0,
-                BusType::Spi => self.bus.read32(FUNC_BUS, REG_BUS_STATUS).await & STATUS_F2_RX_READY != 0,
+                BusType::Sdio => {
+                    self.bus.read8(FUNC_BUS, CCCR_IO_READY).await as u32 & SDIO_FUNC_READY_2 != 0
+                }
+                BusType::Spi => {
+                    self.bus.read32(FUNC_BUS, REG_BUS_STATUS).await & STATUS_F2_RX_READY != 0
+                }
             },
             Duration::from_millis(1000),
         )
@@ -695,7 +815,9 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
     async fn log_init(&mut self, buf: &mut Aligned<A4, [u8]>) {
         // Initialize shared memory for logging.
 
-        let addr = self.chip.atcm_ram_base_address() + self.chip.chip_ram_size() - 4 - self.chip.socram_srmem_size();
+        let addr = self.chip.atcm_ram_base_address() + self.chip.chip_ram_size()
+            - 4
+            - self.chip.socram_srmem_size();
         let shared_addr = self.bus.bp_read32(addr).await;
         debug!("shared_addr {:08x}", shared_addr);
 
@@ -729,7 +851,9 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
             let b = data[self.log.last_idx];
             if b == b'\r' || b == b'\n' {
                 if self.log.buf_count != 0 {
-                    let s = unsafe { core::str::from_utf8_unchecked(&self.log.buf[..self.log.buf_count]) };
+                    let s = unsafe {
+                        core::str::from_utf8_unchecked(&self.log.buf[..self.log.buf_count])
+                    };
                     debug!("LOGS: {}", s);
                     self.log.buf_count = 0;
                 }
@@ -782,7 +906,8 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                         cmd,
                         iface,
                     }) => {
-                        self.send_ioctl(kind, cmd, iface, unsafe { &*iobuf }, &mut buf).await;
+                        self.send_ioctl(kind, cmd, iface, unsafe { &*iobuf }, &mut buf)
+                            .await;
                         self.check_status(&mut buf).await;
                     }
                     Either4::Second(packet) => {
@@ -799,7 +924,8 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                         // and adds it to the header size her https://github.com/Infineon/wifi-host-driver/blob/c04fcbb6b0d049304f376cf483fd7b1b570c8cd5/WiFi_Host_Driver/src/whd_sdpcm.c#L597
                         // ¯\_(ツ)_/¯
                         const PADDING_SIZE: usize = 2;
-                        let total_len = SdpcmHeader::SIZE + PADDING_SIZE + BdcHeader::SIZE + packet.len();
+                        let total_len =
+                            SdpcmHeader::SIZE + PADDING_SIZE + BdcHeader::SIZE + packet.len();
 
                         let seq = self.sdpcm_seq;
                         self.sdpcm_seq = self.sdpcm_seq.wrapping_add(1);
@@ -841,7 +967,11 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                     }
                     Either4::Third(_) => {
                         #[cfg(feature = "bluetooth")]
-                        self.bt.as_mut().unwrap().hci_write(&mut self.bus, &mut buf).await;
+                        self.bt
+                            .as_mut()
+                            .unwrap()
+                            .hci_write(&mut self.bus, &mut buf)
+                            .await;
                     }
                     Either4::Fourth(()) => {
                         self.handle_irq(&mut buf).await;
@@ -859,7 +989,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                 if matches!(self.bus.bus_type(), BusType::Sdio) {
                     // whd_bus_sdio_poke_wlan
                     self.bus
-                        .bp_write32(self.chip.sdiod_core_base_address() + SDIO_TO_SB_MAILBOX, SMB_DEV_INT)
+                        .bp_write32(
+                            self.chip.sdiod_core_base_address() + SDIO_TO_SB_MAILBOX,
+                            SMB_DEV_INT,
+                        )
                         .await;
                 }
 
@@ -907,7 +1040,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                         .await;
                     if hmb_data != 0 {
                         self.bus
-                            .bp_write32(self.chip.sdiod_core_base_address() + SDIO_TO_SB_MAILBOX, SMB_INT_ACK)
+                            .bp_write32(
+                                self.chip.sdiod_core_base_address() + SDIO_TO_SB_MAILBOX,
+                                SMB_INT_ACK,
+                            )
                             .await;
                         trace!("hmb ack");
                     }
@@ -917,7 +1053,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                     }
 
                     self.bus
-                        .bp_write32(self.chip.sdiod_core_base_address() + SDIO_INT_STATUS, I_HMB_HOST_INT)
+                        .bp_write32(
+                            self.chip.sdiod_core_base_address() + SDIO_INT_STATUS,
+                            I_HMB_HOST_INT,
+                        )
                         .await;
                     irq &= !I_HMB_HOST_INT;
                 }
@@ -975,7 +1114,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
 
                     if status & STATUS_F2_PKT_AVAILABLE != 0 {
                         let len = (status & STATUS_F2_PKT_LEN_MASK) >> STATUS_F2_PKT_LEN_SHIFT;
-                        if wlan_read(&mut self.bus, buf, true, 0, len as usize).await.is_err() {
+                        if wlan_read(&mut self.bus, buf, true, 0, len as usize)
+                            .await
+                            .is_err()
+                        {
                             debug!("spi wlan_read failed");
                             break;
                         }
@@ -986,7 +1128,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                     }
                 }
                 BusType::Sdio => {
-                    if wlan_read(&mut self.bus, buf, true, 0, INITIAL_READ).await.is_err() {
+                    if wlan_read(&mut self.bus, buf, true, 0, INITIAL_READ)
+                        .await
+                        .is_err()
+                    {
                         debug!("failed to read sdio hwtag");
                         break;
                     }
@@ -1000,7 +1145,10 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                     };
 
                     if (len | len_inv) == 0 || (len ^ len_inv) != 0xFFFF {
-                        trace!("hwtag mismatch (hwtag[0] = {}, hwtag[1] = {})", len, len_inv);
+                        trace!(
+                            "hwtag mismatch (hwtag[0] = {}, hwtag[1] = {})",
+                            len, len_inv
+                        );
                         break;
                     }
 
@@ -1209,10 +1357,9 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
                     // publish() is a deadlock risk in the current design as awaiting here prevents ioctls
                     // The `Runner` always yields when accessing the device, so consumers always have a chance to receive the event
                     // (if they are actively awaiting the queue)
-                    self.events
-                        .queue
-                        .immediate_publisher()
-                        .publish_immediate(events::Message::new(Status { event_type, status }, event_payload));
+                    self.events.queue.immediate_publisher().publish_immediate(
+                        events::Message::new(Status { event_type, status }, event_payload),
+                    );
                 }
             }
             CHANNEL_TYPE_DATA => {
@@ -1244,7 +1391,8 @@ impl<'a, BUS: Bus, CHIP: Chip> Runner<'a, BUS, CHIP> {
     }
 
     fn has_credit(&self) -> bool {
-        self.sdpcm_seq != self.sdpcm_seq_max && self.sdpcm_seq_max.wrapping_sub(self.sdpcm_seq) & 0x80 == 0
+        self.sdpcm_seq != self.sdpcm_seq_max
+            && self.sdpcm_seq_max.wrapping_sub(self.sdpcm_seq) & 0x80 == 0
     }
 
     async fn send_ioctl(

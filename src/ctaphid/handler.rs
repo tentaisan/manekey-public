@@ -1,3 +1,14 @@
+
+
+
+
+
+
+
+
+
+
+
 use crate::ctaphid::channel::{ChannelError, Message};
 mod cmd {
     pub const PING: u8 = 0x01;
@@ -34,8 +45,17 @@ mod keepalive_status {
     pub const UP_NEEDED: u8 = 0x02;
 }
 
+
 pub enum Response<'a> {
-    Msg { cid: u32, cmd: u8, data: &'a [u8] },
+
+    Msg {
+
+        cid: u32,
+
+        cmd: u8,
+
+        data: &'a [u8],
+    },
 }
 
 fn error_response<'a>(cid: u32, code: u8, buf: &'a mut [u8]) -> Response<'a> {
@@ -47,14 +67,24 @@ fn error_response<'a>(cid: u32, code: u8, buf: &'a mut [u8]) -> Response<'a> {
     }
 }
 
-pub(crate) fn keepalive_up_needed_response<'a>(cid: u32, buf: &'a mut [u8]) -> Response<'a> {
-    buf[0] = keepalive_status::UP_NEEDED;
+
+pub(crate) fn keepalive_pending_response<'a>(
+    cid: u32,
+    processing: bool,
+    buf: &'a mut [u8],
+) -> Response<'a> {
+    buf[0] = if processing {
+        1
+    } else {
+        keepalive_status::UP_NEEDED
+    };
     Response::Msg {
         cid,
         cmd: cmd::KEEPALIVE | cmd::RESPONSE_FLAG,
         data: &buf[..1],
     }
 }
+
 
 pub(crate) fn cbor_status_response<'a>(cid: u32, status: u8, buf: &'a mut [u8]) -> Response<'a> {
     buf[0] = status;
@@ -65,7 +95,9 @@ pub(crate) fn cbor_status_response<'a>(cid: u32, status: u8, buf: &'a mut [u8]) 
     }
 }
 
+
 pub(crate) const CANCEL_COMMAND: u8 = cmd::CANCEL;
+
 
 pub fn channel_error<'a>(cid: u32, err: ChannelError, buf: &'a mut [u8]) -> Response<'a> {
     let code = match err {
@@ -78,10 +110,20 @@ pub fn channel_error<'a>(cid: u32, err: ChannelError, buf: &'a mut [u8]) -> Resp
     error_response(cid, code, buf)
 }
 
+
+
+
+
+
+
+
+
+
 /// Compatibility handler using a fixed INIT channel identifier, not a channel allocator.
 /// Requires at least 17 output bytes and enough space for a PING payload.
-pub fn handle_transport<'a>(msg: Message, buf: &'a mut [u8]) -> Response<'a> {
+pub fn handle_transport<'a>(msg: Message<'a>, buf: &'a mut [u8]) -> Response<'a> {
     match msg.cmd {
+
         cmd::LOCK => error_response(msg.cid, error::INVALID_CMD, buf),
         cmd::INIT => {
             if msg.data.len() != 8 {
@@ -97,7 +139,12 @@ pub fn handle_transport<'a>(msg: Message, buf: &'a mut [u8]) -> Response<'a> {
             buf[13] = version::MAJOR;
             buf[14] = version::MINOR;
             buf[15] = version::BUILD;
-            buf[16] = capability::CBOR;
+            buf[16] = capability::CBOR
+                | if cfg!(feature = "ctap1-disabled") {
+                    0x08
+                } else {
+                    0
+                };
 
             Response::Msg {
                 cid: msg.cid,
@@ -106,15 +153,11 @@ pub fn handle_transport<'a>(msg: Message, buf: &'a mut [u8]) -> Response<'a> {
             }
         }
 
-        cmd::PING => {
-            buf[..msg.data.len()].copy_from_slice(msg.data);
-
-            Response::Msg {
-                cid: msg.cid,
-                cmd: cmd::PING | cmd::RESPONSE_FLAG,
-                data: &buf[..msg.data.len()],
-            }
-        }
+        cmd::PING => Response::Msg {
+            cid: msg.cid,
+            cmd: cmd::PING | cmd::RESPONSE_FLAG,
+            data: msg.data,
+        },
 
         _ => {
             return error_response(msg.cid, error::INVALID_CMD, buf);

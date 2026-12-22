@@ -1,8 +1,22 @@
+
+
+
+
+
+
+
+
 use super::fido_apdu::{FidoApduFrontend, NfcApduOutcome, NfcApduReply};
 use super::ingress::IngressArbiter;
 use crate::ctaphid::trusted::TrustedBackend;
 
+
+
+
+
+
 pub const FIDO_ATS: &[u8] = &[0x06, 0x77, 0x77, 0x81, 0x02, 0x80];
+
 
 pub const FIDO_INF_MAX: usize = 127;
 
@@ -15,8 +29,10 @@ const R_BLOCK: u8 = 0xa2;
 const S_DESELECT: u8 = 0xc2;
 const S_WTX: u8 = 0xf2;
 
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IsoDepFrame<'a> {
+
     Rats,
 
     IBlock {
@@ -25,17 +41,13 @@ pub enum IsoDepFrame<'a> {
         payload: &'a [u8],
     },
 
-    RBlock {
-        block_number: u8,
-        nak: bool,
-    },
+    RBlock { block_number: u8, nak: bool },
 
-    Wtx {
-        multiplier: u8,
-    },
+    Wtx { multiplier: u8 },
 
     Deselect,
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IsoDepError {
@@ -49,6 +61,11 @@ pub enum IsoDepError {
     ResponseNotLoaded,
     ResponseNotAwaitingAck,
 }
+
+
+
+
+
 
 pub fn parse_frame(frame: &[u8]) -> Result<IsoDepFrame<'_>, IsoDepError> {
     let Some((&pcb, rest)) = frame.split_first() else {
@@ -94,6 +111,7 @@ pub fn parse_frame(frame: &[u8]) -> Result<IsoDepFrame<'_>, IsoDepError> {
     Err(IsoDepError::UnsupportedFrame)
 }
 
+
 /// Bounded copied APDU assembly; reset does not erase payload bytes.
 pub struct IsoDepCommandAssembler<const CAPACITY: usize> {
     bytes: [u8; CAPACITY],
@@ -110,10 +128,15 @@ impl<const CAPACITY: usize> IsoDepCommandAssembler<CAPACITY> {
         }
     }
 
+
     pub fn reset(&mut self) {
         self.len = 0;
         self.next_block_number = 0;
     }
+
+
+
+
 
     pub fn push_len(&mut self, frame: IsoDepFrame<'_>) -> Result<Option<usize>, IsoDepError> {
         let IsoDepFrame::IBlock {
@@ -147,13 +170,16 @@ impl<const CAPACITY: usize> IsoDepCommandAssembler<CAPACITY> {
         Ok(Some(len))
     }
 
+
     pub fn apdu(&self, len: usize) -> Result<&[u8], IsoDepError> {
         self.bytes.get(..len).ok_or(IsoDepError::BufferTooSmall)
     }
 
+
     pub const fn expected_block_number(&self) -> u8 {
         self.next_block_number
     }
+
 
     pub fn push<'a>(&'a mut self, frame: IsoDepFrame<'_>) -> Result<Option<&'a [u8]>, IsoDepError> {
         let Some(len) = self.push_len(frame)? else {
@@ -168,6 +194,8 @@ impl<const CAPACITY: usize> Default for IsoDepCommandAssembler<CAPACITY> {
         Self::new()
     }
 }
+
+
 
 /// Copied ISO-DEP response with chained-block acknowledgment; reset does not erase bytes.
 pub struct IsoDepResponseFragmenter<const CAPACITY: usize> {
@@ -212,6 +240,7 @@ impl<const CAPACITY: usize> IsoDepResponseFragmenter<CAPACITY> {
         Ok(())
     }
 
+
     pub fn load_reply(&mut self, data: &[u8], status_word: u16) -> Result<(), IsoDepError> {
         let Some(total) = data.len().checked_add(2) else {
             return Err(IsoDepError::BufferTooSmall);
@@ -232,6 +261,7 @@ impl<const CAPACITY: usize> IsoDepResponseFragmenter<CAPACITY> {
     pub const fn is_complete(&self) -> bool {
         self.offset == self.len && !self.awaiting_ack
     }
+
 
     pub fn next_into(&mut self, out: &mut [u8], inf_max: usize) -> Result<usize, IsoDepError> {
         if self.awaiting_ack {
@@ -255,6 +285,8 @@ impl<const CAPACITY: usize> IsoDepResponseFragmenter<CAPACITY> {
         }
         Ok(count + 1)
     }
+
+
 
     pub fn handle_r_block_into(
         &mut self,
@@ -283,6 +315,7 @@ impl<const CAPACITY: usize> IsoDepResponseFragmenter<CAPACITY> {
         Ok(None)
     }
 
+
     pub fn encode_wtx_request(multiplier: u8, out: &mut [u8]) -> Result<usize, IsoDepError> {
         if multiplier == 0 || multiplier > 59 || out.len() < 2 {
             return Err(IsoDepError::InvalidWtx);
@@ -290,6 +323,7 @@ impl<const CAPACITY: usize> IsoDepResponseFragmenter<CAPACITY> {
         out[..2].copy_from_slice(&[S_WTX, multiplier]);
         Ok(2)
     }
+
 
     pub fn encode_deselect_response(&mut self, out: &mut [u8]) -> Result<usize, IsoDepError> {
         if out.is_empty() {
@@ -307,12 +341,21 @@ impl<const CAPACITY: usize> Default for IsoDepResponseFragmenter<CAPACITY> {
     }
 }
 
+
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NfcIsoDepAction {
     Transmit(usize),
     AwaitFrame,
     Ignored,
 }
+
+
+
+
+
+
+
 
 /// Protocol frontend over decoded frames; adapters own RF, CRC, timing and transmission.
 pub struct NfcIsoDepFrontend<const APDU_CAPACITY: usize, const RESPONSE_CAPACITY: usize> {
@@ -335,6 +378,8 @@ impl<const APDU_CAPACITY: usize, const RESPONSE_CAPACITY: usize>
     pub const fn ingress_id(&self) -> super::ingress::IngressId {
         self.apdu.ingress_id()
     }
+
+
 
     pub fn handle_frame<T: TrustedBackend>(
         &mut self,
@@ -395,6 +440,7 @@ impl<const APDU_CAPACITY: usize, const RESPONSE_CAPACITY: usize>
         }
     }
 
+
     pub fn poll<T: TrustedBackend>(
         &mut self,
         arbiter: &mut IngressArbiter<T>,
@@ -407,12 +453,16 @@ impl<const APDU_CAPACITY: usize, const RESPONSE_CAPACITY: usize>
         Self::emit_reply(&mut self.response, reply, out, inf_max)
     }
 
+
+
+
     /// Clears link state and requests cancellation; continue poll_cancel until settled.
     pub fn field_lost<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) {
         self.apdu.disconnect(arbiter);
         self.command.reset();
         self.response.reset();
     }
+
 
     pub fn poll_cancel<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) -> bool {
         self.apdu.poll_cancel(arbiter)

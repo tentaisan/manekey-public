@@ -1,0 +1,80 @@
+--- a/library/rsa.c
++++ b/library/rsa.c
+@@ -2218,7 +2218,8 @@
+                                              unsigned int hashlen,
+                                              const unsigned char *hash,
+                                              int saltlen,
+-                                             unsigned char *sig)
++                                             unsigned char *sig,
++                                             int (*progress)(void *), void *progress_ctx)
+ {
+     size_t olen;
+     unsigned char *p = sig;
+@@ -2319,7 +2320,8 @@
+     p += hlen;
+     *p++ = 0xBC;
+ 
+-    return mbedtls_rsa_private(ctx, f_rng, p_rng, sig, sig);
++    return manekey_mbedtls_rsa_private_progress(ctx, f_rng, p_rng, sig, sig,
++                                                progress, progress_ctx);
+ }
+ 
+ static int rsa_rsassa_pss_sign(mbedtls_rsa_context *ctx,
+@@ -2329,7 +2331,8 @@
+                                unsigned int hashlen,
+                                const unsigned char *hash,
+                                int saltlen,
+-                               unsigned char *sig)
++                               unsigned char *sig,
++                               int (*progress)(void *), void *progress_ctx)
+ {
+     if (ctx->padding != MBEDTLS_RSA_PKCS_V21) {
+         return MBEDTLS_ERR_RSA_BAD_INPUT_DATA;
+@@ -2338,7 +2341,7 @@
+         return MBEDTLS_ERR_RSA_BAD_INPUT_DATA;
+     }
+     return rsa_rsassa_pss_sign_no_mode_check(ctx, f_rng, p_rng, md_alg, hashlen, hash, saltlen,
+-                                             sig);
++                                             sig, progress, progress_ctx);
+ }
+ 
+ int mbedtls_rsa_rsassa_pss_sign_no_mode_check(mbedtls_rsa_context *ctx,
+@@ -2350,7 +2353,8 @@
+                                               unsigned char *sig)
+ {
+     return rsa_rsassa_pss_sign_no_mode_check(ctx, f_rng, p_rng, md_alg,
+-                                             hashlen, hash, MBEDTLS_RSA_SALT_LEN_ANY, sig);
++                                             hashlen, hash, MBEDTLS_RSA_SALT_LEN_ANY, sig,
++                                             NULL, NULL);
+ }
+ 
+ /*
+@@ -2367,7 +2371,18 @@
+                                     unsigned char *sig)
+ {
+     return rsa_rsassa_pss_sign(ctx, f_rng, p_rng, md_alg,
+-                               hashlen, hash, saltlen, sig);
++                               hashlen, hash, saltlen, sig, NULL, NULL);
++}
++
++int manekey_rsa_pss_sign_progress(mbedtls_rsa_context *ctx,
++    int (*f_rng)(void *, unsigned char *, size_t), void *p_rng,
++    mbedtls_md_type_t md_alg, unsigned int hashlen, const unsigned char *hash,
++    int saltlen, unsigned char *sig, int (*progress)(void *), void *progress_ctx)
++{
++    int ret = rsa_rsassa_pss_sign(ctx, f_rng, p_rng, md_alg, hashlen, hash,
++                                   saltlen, sig, progress, progress_ctx);
++    if (ret != 0) mbedtls_platform_zeroize(sig, ctx->len);
++    return ret;
+ }
+ 
+ /*
+@@ -2382,7 +2397,7 @@
+                                 unsigned char *sig)
+ {
+     return rsa_rsassa_pss_sign(ctx, f_rng, p_rng, md_alg,
+-                               hashlen, hash, MBEDTLS_RSA_SALT_LEN_ANY, sig);
++                               hashlen, hash, MBEDTLS_RSA_SALT_LEN_ANY, sig, NULL, NULL);
+ }
+ #endif /* MBEDTLS_PKCS1_V21 */
+ 

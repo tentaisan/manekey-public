@@ -1,6 +1,11 @@
 
 use crate::storage::{Journal, SharedFlash};
 use manekey::ctaphid::{entropy::EntropySource, storage::Storage};
+#[cfg(all(
+    feature = "ap-root-contract-experimental",
+    feature = "flash-managed-key-setup"
+))]
+compile_error!("AP root experiment requires an existing FIDO root; setup is forbidden");
 #[cfg(not(feature = "flash-managed-keys"))]
 pub type Keys = manekey::ctaphid::key_store::DerivedPrivateKeyStore;
 #[cfg(feature = "flash-managed-keys")]
@@ -28,11 +33,7 @@ pub fn open<E: EntropySource>(
     }
     #[cfg(feature = "flash-managed-keys")]
     {
-        use manekey::ctaphid::{
-            crypto::SoftwareEs256,
-            managed_key_store::{ManagedKeyError, ManagedPrivateKeyStore},
-            storage::MAX_RECORDS,
-        };
+        use manekey::ctaphid::{managed_key_store::ManagedKeyError, storage::MAX_RECORDS};
         let mut empty = true;
         for index in 0..MAX_RECORDS {
             empty &= records
@@ -53,16 +54,34 @@ pub fn open<E: EntropySource>(
             return Err(());
         }
         let _ = (entropy, empty);
-        let root = assets.load_root().map_err(|_| ())?;
-        let mut keys = ManagedPrivateKeyStore::new(
-            assets,
-            root,
-            SoftwareEs256,
-            b"manekey-ra-data-flash-handle-v1",
-            b"manekey-ra-data-flash-prf-v1",
-        )
-        .map_err(|_| ())?;
-        keys.reconcile(records).map_err(|_| ())?;
-        Ok(keys)
+        finish_managed(assets, records)
     }
+}
+
+#[cfg(feature = "flash-managed-keys")]
+fn finish_managed(assets: Assets, records: &mut Storage<Journal>) -> Result<Keys, ()> {
+    use manekey::ctaphid::{crypto::SoftwareEs256, managed_key_store::ManagedPrivateKeyStore};
+    #[cfg(feature = "ap-root-contract-experimental")]
+    {
+        let roots = assets.derive_ap_roots().map_err(|_| ())?;
+        core::hint::black_box(&roots);
+        drop(roots);
+    }
+    let root = assets.load_root().map_err(|_| ())?;
+    let mut keys = ManagedPrivateKeyStore::new(
+        assets,
+        root,
+        SoftwareEs256,
+        b"manekey-ra-data-flash-handle-v1",
+        b"manekey-ra-data-flash-prf-v1",
+    )
+    .map_err(|_| ())?;
+    keys.reconcile(records).map_err(|_| ())?;
+    Ok(keys)
+}
+
+
+#[cfg(feature = "ap-existing-core-experimental")]
+pub fn open_existing_assets(assets: Assets, records: &mut Storage<Journal>) -> Result<Keys, ()> {
+    finish_managed(assets, records)
 }

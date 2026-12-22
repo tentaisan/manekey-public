@@ -5,19 +5,9 @@ macro_rules! debug {
     ($($arg:tt)*) => {};
 }
 
-use crate::ctaphid::entropy::EntropySource;
-use crate::ctaphid::key_store::PrivateKeyStore;
-use crate::ctaphid::pin_uv_auth::{PERMISSION_GET_ASSERTION, PinUvAuthProvider};
-use crate::ctaphid::storage::{MAX_RECORDS, Storage, StorageBackend};
-use crate::ctaphid::user_verification::UserVerification;
-use crate::ctaphid::{cbor, credential};
-use crate::presence::UserPresence;
-#[cfg(feature = "hmac-secret")]
-use zeroize::Zeroize;
-
 #[cfg(feature = "hmac-secret")]
 use super::client_pin::{
-    HmacSecretState, PlatformKeyAgreement, establish_hmac_secret, evaluate_hmac_secret,
+    HmacSecretState, PlatformKeyAgreement, establish_hmac_secret, evaluate_hmac_secret_for_key,
     read_platform_key_agreement,
 };
 use super::credential_descriptor::{CredentialDescriptor, read_credential_descriptor};
@@ -26,12 +16,30 @@ use super::request::read_extensions;
 #[cfg(any(feature = "hmac-secret", feature = "cred-blob"))]
 use super::request::read_typed_bool;
 use super::request::{
-    PinUvAuth, error_status, expect_array, expect_map, has_unsupported_options, read_options,
-    read_typed_array_len, read_typed_bytes, read_typed_map_len, read_typed_text, read_typed_uint,
-    rp_id_hash, verify_pin_uv_auth_param,
+    PinUvAuth, error_status, expect_array, expect_map, read_options, read_typed_array_len,
+    read_typed_bytes, read_typed_map_len, read_typed_text, read_typed_uint, rp_id_hash,
+    verify_pin_uv_auth_param,
 };
 use super::{AssertionState, Options, RequestError, status};
+use crate::ctaphid::entropy::EntropySource;
+use crate::ctaphid::key_store::PrivateKeyStore;
+use crate::ctaphid::pin_uv_auth::{PERMISSION_GET_ASSERTION, PinUvAuthProvider};
+use crate::ctaphid::storage::{MAX_RECORDS, Storage, StorageBackend};
+use crate::ctaphid::user_verification::{
+    LocalVerificationOperation, LocalVerificationRequest, UserVerification,
+};
+use crate::ctaphid::{cbor, credential};
+use crate::presence::UserPresence;
 
+
+#[cfg_attr(
+    any(
+        feature = "ctaphid-small-message-buffers",
+        feature = "ctap-outlined-handlers",
+        feature = "experimental-ml-dsa-mldsa-native"
+    ),
+    inline(never)
+)]
 /// Requires configured response capacity; undersized buffers may panic.
 /// Counters may advance even if signing or response construction fails.
 pub(super) fn get_assertion<
@@ -62,7 +70,7 @@ pub(super) fn get_assertion<
         }
     };
 
-    if has_unsupported_options(&_req.options) {
+    if super::request::has_unsupported_options_with_uv(&_req.options, verification.supports_uv()) {
         debug!("unsupported get_assertion options");
         buf[0] = status::UNSUPPORTED_OPTION;
         return &buf[..1];
@@ -108,12 +116,21 @@ pub(super) fn get_assertion<
         return &buf[..1];
     }
 
-    let user_verified = pin_uv_verified || verification.verify().is_verified();
+    let user_verified = pin_uv_verified
+        || verification
+            .verify_request(LocalVerificationRequest {
+                operation: LocalVerificationOperation::GetAssertion,
+                rp_id_hash,
+                client_data_hash: _req.client_data_hash,
+            })
+            .is_verified();
     if _req.options.uv == Some(true) && !user_verified {
         debug!("user verification not confirmed");
         buf[0] = status::OPERATION_DENIED;
         return &buf[..1];
     }
+
+
 
     let include_user = _req.allow_list.is_none();
 
@@ -184,6 +201,15 @@ pub(super) fn get_assertion<
     response
 }
 
+
+#[cfg_attr(
+    any(
+        feature = "ctaphid-small-message-buffers",
+        feature = "ctap-outlined-handlers",
+        feature = "experimental-ml-dsa-mldsa-native"
+    ),
+    inline(never)
+)]
 /// Uses a previously validated exchange; callers isolate assertion state to the current session.
 pub(super) fn get_next_assertion<
     'a,
@@ -251,11 +277,11 @@ struct GetAssertionRequest<'a> {
 }
 
 #[cfg(feature = "hmac-secret")]
-struct HmacSecretInput<'a> {
-    key_agreement: PlatformKeyAgreement,
-    salt_enc: &'a [u8],
-    salt_auth: &'a [u8],
-    protocol: u8,
+pub(super) struct HmacSecretInput<'a> {
+    pub(super) key_agreement: PlatformKeyAgreement,
+    pub(super) salt_enc: &'a [u8],
+    pub(super) salt_auth: &'a [u8],
+    pub(super) protocol: u8,
 }
 
 fn collect_assertion_indices<B: StorageBackend, K: PrivateKeyStore>(
@@ -275,6 +301,8 @@ fn collect_assertion_indices<B: StorageBackend, K: PrivateKeyStore>(
             user_verified,
             indices,
         )
+    } else if !super::capabilities::CURRENT.resident_key {
+        Ok(0)
     } else {
         Ok(collect_rp_assertion_indices(
             storage,
@@ -303,6 +331,7 @@ fn collect_rp_assertion_indices<B: StorageBackend, K: PrivateKeyStore>(
         if record.rp_id_hash == rp_id_hash
             && record.credential.is_resident
             && key_store.supports_algorithm(record.credential.algorithm)
+
             && (user_verified
                 || record.credential.protection
                     == credential::CredentialProtection::UserVerificationOptional)
@@ -348,6 +377,7 @@ fn collect_allowed_assertion_indices<B: StorageBackend, K: PrivateKeyStore>(
             if record.rp_id_hash == rp_id_hash
                 && record.credential.id == id
                 && key_store.supports_algorithm(record.credential.algorithm)
+
                 && (user_verified
                     || record.credential.protection
                         != credential::CredentialProtection::UserVerificationRequired)
@@ -369,6 +399,7 @@ fn collect_allowed_assertion_indices<B: StorageBackend, K: PrivateKeyStore>(
 
     Ok(count)
 }
+
 
 fn parse_get_assertion_request<'a>(
     request: &'a [u8],
@@ -427,20 +458,20 @@ fn parse_get_assertion_request<'a>(
                     return Err(RequestError::InvalidCbor);
                 }
                 expect_map(r.remaining())?;
+                let extension_data = r.read_encoded_value().ok_or(RequestError::InvalidCbor)?;
                 #[cfg(feature = "hmac-secret")]
                 {
-                    let extensions = read_get_assertion_extensions(r.remaining())?;
+                    let extensions = read_get_assertion_extensions(extension_data)?;
                     hmac_secret = extensions.hmac_secret;
                     get_cred_blob = extensions.get_cred_blob;
                 }
                 #[cfg(all(not(feature = "hmac-secret"), feature = "cred-blob"))]
                 {
-                    get_cred_blob = read_get_assertion_extensions(r.remaining())?.get_cred_blob;
+                    get_cred_blob = read_get_assertion_extensions(extension_data)?.get_cred_blob;
                 }
                 #[cfg(not(any(feature = "hmac-secret", feature = "cred-blob")))]
-                read_extensions(r.remaining())?;
+                read_extensions(extension_data)?;
                 extensions_present = true;
-                r.skip_value().ok_or(RequestError::InvalidCbor)?;
             }
 
             5 => {
@@ -547,7 +578,7 @@ fn read_get_assertion_extensions(data: &[u8]) -> Result<GetAssertionExtensions<'
 }
 
 #[cfg(feature = "hmac-secret")]
-fn read_hmac_secret_input<'a>(
+pub(super) fn read_hmac_secret_input<'a>(
     r: &mut cbor::Reader<'a>,
 ) -> Result<HmacSecretInput<'a>, RequestError> {
     let map_len = read_typed_map_len(r)?;
@@ -609,46 +640,58 @@ fn write_assertion_for_index<
     #[cfg(feature = "hmac-secret")] hmac_secret: Option<&HmacSecretState>,
     get_cred_blob: bool,
 ) -> &'a [u8] {
-    let Some((_credential, sign_count)) = credential::increment_sign_count_at(storage, index)
-    else {
-        buf[0] = status::NO_CREDENTIALS;
-        return &buf[..1];
-    };
+    let (_credential, sign_count) =
+        match credential::increment_sign_count_at_checked(storage, index) {
+            Ok(Some(result)) => result,
+            Ok(None) => {
+                buf[0] = status::NO_CREDENTIALS;
+                return &buf[..1];
+            }
+            Err(_) => {
+                buf[0] = status::OTHER;
+                return &buf[..1];
+            }
+        };
 
     #[cfg(feature = "hmac-secret")]
     let mut hmac_secret_buf = [0u8; 80];
     #[cfg(feature = "hmac-secret")]
     let hmac_secret_output = if let Some(state) = hmac_secret {
-        match (_credential.algorithm == credential::CredentialAlgorithm::Es256)
-            .then(|| key_store.hmac_secret_cred_random(&_credential.key_material, user_verified))
-            .flatten()
-        {
-            Some(mut cred_random) => {
-                let result = evaluate_hmac_secret(
-                    _pin_uv_auth,
-                    state,
-                    &cred_random,
-                    _entropy,
-                    &mut hmac_secret_buf,
-                );
-                cred_random.zeroize();
-                match result {
-                    Some(output) => Some(output),
-                    None => {
-                        buf[0] = status::OPERATION_DENIED;
-                        return &buf[..1];
-                    }
+        if key_store.supports_hmac_secret(_credential.algorithm) {
+            let result = evaluate_hmac_secret_for_key(
+                _pin_uv_auth,
+                state,
+                key_store,
+                _credential.algorithm,
+                &_credential.key_material,
+                user_verified,
+                _entropy,
+                &mut hmac_secret_buf,
+            );
+            match result {
+                Some(output) => Some(output),
+                None => {
+                    buf[0] = status::OPERATION_DENIED;
+                    return &buf[..1];
                 }
             }
-            None => None,
+        } else {
+            None
         }
     } else {
         None
     };
 
-    let mut _auth_data_buf = [0u8; 256];
-    let cred_blob_output =
-        get_cred_blob.then_some(&_credential.cred_blob[.._credential.cred_blob_len as usize]);
+
+
+    const AUTH_DATA_CAPACITY: usize = if cfg!(any(feature = "hmac-secret", feature = "cred-blob")) {
+        256
+    } else {
+        37
+    };
+    let mut _auth_data_buf = [0u8; AUTH_DATA_CAPACITY];
+    let cred_blob_output = (cfg!(feature = "cred-blob") && get_cred_blob)
+        .then_some(&_credential.cred_blob[.._credential.cred_blob_len as usize]);
     let Some(_auth_data) =
         crate::ctaphid::auth_data::write_assertion_authenticator_data_with_hmac_secret(
             &mut _auth_data_buf,
@@ -666,83 +709,97 @@ fn write_assertion_for_index<
         return &buf[..1];
     };
 
-    let mut sig_buf = [0u8; super::buffers::CREDENTIAL_SIGNATURE_LEN];
-    let Some(_signature) = key_store.sign_for_algorithm(
-        _credential.algorithm,
-        &_credential.key_material,
-        _auth_data,
-        client_data_hash,
-        &mut sig_buf,
-    ) else {
-        buf[0] = status::OPERATION_DENIED;
-        return &buf[..1];
-    };
 
-    write_get_assertion_response(
+
+    let encoded = write_get_assertion_response(
         buf,
         &_credential.id,
         &_credential.user_id[.._credential.user_id_len as usize],
         &_credential.user_name[.._credential.user_name_len as usize],
         &_credential.user_display_name[.._credential.user_display_name_len as usize],
         _auth_data,
-        _signature,
+        |out| {
+            key_store
+                .sign_for_algorithm(
+                    _credential.algorithm,
+                    &_credential.key_material,
+                    _auth_data,
+                    client_data_hash,
+                    out,
+                )
+                .map(|signature| signature.len())
+        },
         credential_count,
         include_user,
-    )
+    );
+    match encoded {
+        Some(len) => &buf[..len],
+        None => {
+            buf[0] = status::OPERATION_DENIED;
+            &buf[..1]
+        }
+    }
 }
 
-fn write_get_assertion_response<'a>(
-    buf: &'a mut [u8],
+fn write_get_assertion_response(
+    buf: &mut [u8],
     credential_id: &[u8],
     user_id: &[u8],
     user_name: &[u8],
     user_display_name: &[u8],
     auth_data: &[u8],
-    signature: &[u8],
+    sign: impl FnOnce(&mut [u8]) -> Option<usize>,
     credential_count: usize,
     include_user: bool,
-) -> &'a [u8] {
+) -> Option<usize> {
     let mut w = cbor::Writer::new(buf);
 
-    w.write_raw_u8(status::OK).unwrap();
+
+
+    w.write_raw_u8(status::OK)?;
 
     let map_len = 3 + u8::from(include_user) + u8::from(credential_count > 1);
-    w.write_map_len(map_len).unwrap();
+    w.write_map_len(map_len)?;
 
-    w.write_uint(1).unwrap();
-    w.write_map_len(2).unwrap();
-    w.write_text(b"id").unwrap();
-    w.write_bytes(credential_id).unwrap();
-    w.write_text(b"type").unwrap();
-    w.write_text(b"public-key").unwrap();
 
-    w.write_uint(2).unwrap();
-    w.write_bytes(auth_data).unwrap();
+    w.write_uint(1)?;
+    w.write_map_len(2)?;
+    w.write_text(b"id")?;
+    w.write_bytes(credential_id)?;
+    w.write_text(b"type")?;
+    w.write_text(b"public-key")?;
 
-    w.write_uint(3).unwrap();
-    w.write_bytes(signature).unwrap();
+
+    w.write_uint(2)?;
+    w.write_bytes(auth_data)?;
+
+
+    w.write_uint(3)?;
+    w.write_bytes_generated(super::buffers::CREDENTIAL_SIGNATURE_LEN, sign)?;
 
     if include_user {
-        w.write_uint(4).unwrap();
+
+        w.write_uint(4)?;
         let user_map_len =
             1 + u8::from(!user_name.is_empty()) + u8::from(!user_display_name.is_empty());
-        w.write_map_len(user_map_len).unwrap();
-        w.write_text(b"id").unwrap();
-        w.write_bytes(user_id).unwrap();
+        w.write_map_len(user_map_len)?;
+        w.write_text(b"id")?;
+        w.write_bytes(user_id)?;
         if !user_name.is_empty() {
-            w.write_text(b"name").unwrap();
-            w.write_text(user_name).unwrap();
+            w.write_text(b"name")?;
+            w.write_text(user_name)?;
         }
         if !user_display_name.is_empty() {
-            w.write_text(b"displayName").unwrap();
-            w.write_text(user_display_name).unwrap();
+            w.write_text(b"displayName")?;
+            w.write_text(user_display_name)?;
         }
     }
 
     if credential_count > 1 {
-        w.write_uint(5).unwrap();
-        w.write_uint(credential_count as u64).unwrap();
+
+        w.write_uint(5)?;
+        w.write_uint(credential_count as u64)?;
     }
 
-    w.finish()
+    Some(w.finish().len())
 }

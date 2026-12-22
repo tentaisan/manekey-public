@@ -27,6 +27,24 @@ pub const SIZE: usize = 8192;
 pub const BLOCK: usize = 1024;
 const DATA: usize = 0x4010_0000;
 
+#[cfg(feature = "ap-existing-core-experimental")]
+#[path = "fcu_lease.rs"]
+mod fcu_lease;
+
+#[cfg(feature = "ap-existing-core-experimental")]
+static FCU_BUSY: fcu_lease::FcuLeaseLock = fcu_lease::FcuLeaseLock::new();
+
+#[cfg(feature = "ap-existing-core-experimental")]
+pub(crate) fn try_fcu_lease() -> Option<fcu_lease::FcuLease<'static>> {
+    FCU_BUSY.try_acquire()
+}
+
+#[cfg(all(
+    feature = "data-flash-blank-check-experimental",
+    feature = "fido-product"
+))]
+compile_error!("unqualified data Flash blank check is link-only");
+
 pub enum Error {
     Range,
     Timeout,
@@ -68,17 +86,34 @@ fn mode(value: u8) {
     unsafe { core::ptr::read_volatile((FACI + 0x100) as *const u8) };
 }
 
-pub struct DataFlash;
+pub struct DataFlash {
+    _private: (),
+}
 
 impl DataFlash {
 
     pub unsafe fn new() -> Self {
         write8(0x90, 1);
         cortex_m::asm::delay(1200);
-        Self
+        Self { _private: () }
+    }
+
+
+
+    #[cfg(any(
+        feature = "piv-ecc-ap-only-bootstrap-link-only",
+        feature = "openpgp-ecc-ap-only-bootstrap-link-only",
+        feature = "mpu-card-owner-link-only"
+    ))]
+    pub fn prepare_code_flash_clock(&mut self) -> Result<(), Error> {
+        let _lease = try_fcu_lease().ok_or(Error::Mode)?;
+        self.enter()?;
+        self.exit()
     }
 
     pub fn read(&self, offset: usize, output: &mut [u8]) -> Result<(), Error> {
+        #[cfg(feature = "ap-existing-core-experimental")]
+        let _lease = try_fcu_lease().ok_or(Error::Mode)?;
         // Failed PE cleanup must never expose a controller-mode read as valid data.
         if unsafe { core::ptr::read_volatile((FACI + 0x3fb2) as *const u16) } != 0 {
             return Err(Error::Mode);
@@ -96,6 +131,10 @@ impl DataFlash {
     }
 
     fn enter(&mut self) -> Result<(), Error> {
+        #[cfg(feature = "ap-existing-core-experimental")]
+        if unsafe { core::ptr::read_volatile((FACI + 0x3fb2) as *const u16) } != 0 {
+            return Err(Error::Mode);
+        }
         if ra_hal::clock::clock_status().flash.to_Hz() != 24_000_000 {
             return Err(Error::Mode);
         }
@@ -156,6 +195,8 @@ impl DataFlash {
     }
 
     pub fn program(&mut self, offset: usize, bytes: &[u8]) -> Result<(), Error> {
+        #[cfg(feature = "ap-existing-core-experimental")]
+        let _lease = try_fcu_lease().ok_or(Error::Mode)?;
         if offset.checked_add(bytes.len()).is_none_or(|end| end > SIZE) {
             return Err(Error::Range);
         }
@@ -176,6 +217,8 @@ impl DataFlash {
     }
 
     pub fn erase_block(&mut self, offset: usize) -> Result<(), Error> {
+        #[cfg(feature = "ap-existing-core-experimental")]
+        let _lease = try_fcu_lease().ok_or(Error::Mode)?;
         if offset % BLOCK != 0 || offset >= SIZE {
             return Err(Error::Range);
         }
@@ -188,5 +231,26 @@ impl DataFlash {
         write16(0x118, end as u16);
         let result = self.finish(0x84, 0x11);
         self.cleanup(result)
+    }
+
+
+
+    #[cfg(feature = "data-flash-blank-check-experimental")]
+    pub fn blank_check_unit(&mut self, offset: usize) -> Result<bool, Error> {
+        if offset % 8 != 0 || offset.checked_add(8).is_none_or(|end| end > SIZE) {
+            return Err(Error::Range);
+        }
+        self.enter()?;
+        let start = 0xfe00_0000u32 + offset as u32;
+        let end = start + 7;
+        write8(0x104, 0);
+        write16(0x110, (start >> 16) as u16);
+        write16(0x108, start as u16);
+        write32(0x120, end >> 16);
+        write16(0x118, end as u16);
+        let result = self.finish(0x83, 0x10);
+        let blank = result.is_ok() && read32(0x128) & 0x08 == 0;
+        self.cleanup(result)?;
+        Ok(blank)
     }
 }

@@ -1,3 +1,4 @@
+
 #![no_std]
 #![no_main]
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -45,6 +46,18 @@ struct UserStack([u8; 32768]);
 static mut USER_STACK: UserStack = UserStack([0; 32768]);
 const _: () = assert!(core::mem::size_of::<Workspace>() <= SHARED_SIZE);
 
+
+
+
+
+
+
+
+
+
+
+
+
 #[inline(never)]
 fn initialize_workspace() {
     unsafe {
@@ -79,6 +92,8 @@ unsafe fn region(index: u32, base: u32, log2: u32, access: u32, xn: bool) {
 /// BLE-less MPU product; reserve private Flash/RAM, copied shared workspace and guarded user stack.
 /// Initialize static kernel and exclusive peripheral/IRQ owners before entering the unprivileged frontend.
 fn main() -> ! {
+
+
     unsafe {
         (*cortex_m::peripheral::SCB::PTR)
             .vtor
@@ -151,8 +166,10 @@ fn main() -> ! {
         cortex_m::asm::isb();
     }
 
+
     board::uart_write_str("MPU U framing ready\r\n");
     unsafe {
+
         let mut core = cortex_m::Peripherals::steal();
         core.SCB
             .set_priority(cortex_m::peripheral::scb::SystemHandler::SVCall, 0xe0);
@@ -172,6 +189,8 @@ unsafe extern "C" fn enter(_top: u32) -> ! {
 }
 #[unsafe(no_mangle)]
 extern "C" fn user_frontend() -> ! {
+
+
     unsafe {
         manekey::boundary::arm_m_frontend::run(
             &mut *core::ptr::addr_of_mut!(SHARED).cast::<Workspace>(),
@@ -199,9 +218,7 @@ extern "C" fn svc_handler(psp: u32, exc: u32) {
     let xpsr = unsafe { f.add(7).read() };
     if pc & 1 != 0
         || !(0x27002..0xe0000).contains(&pc)
-        || xpsr & (1 << 24) == 0
-        || xpsr & 0x1ff != 0
-        || (xpsr & (1 << 9) != 0 && frame.checked_add(36).is_none_or(|end| end > top))
+        || !arm_m_mpu::valid_thread_xpsr(frame, top, xpsr)
     {
         fatal();
     }
@@ -210,6 +227,7 @@ extern "C" fn svc_handler(psp: u32, exc: u32) {
         fatal();
     }
     let op = instr & 255;
+
 
     let a = unsafe { f.read() };
     let b = unsafe { f.add(1).read() };
@@ -234,6 +252,20 @@ extern "C" fn svc_handler(psp: u32, exc: u32) {
             trusted_status::OK
         }
         5 => usb_ingress::now_ms(),
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
         8 if checked(a, 64, 1) && b == generation => {
             if let Some(report) = kernel.usb.receive() {
@@ -263,11 +295,64 @@ extern "C" fn svc_handler(psp: u32, exc: u32) {
         13 => kernel.usb.take_abort(),
         255 => fatal(),
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         _ => trusted_status::INVALID_REQUEST,
     };
     unsafe { f.write(result) };
 }
 fn fatal() -> ! {
+
+
+
+
+
+
+
+
+
+
+
+
     loop {
         cortex_m::interrupt::disable();
         cortex_m::asm::wfi();
@@ -280,6 +365,7 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
         core::arch::asm!("mrs {value},ipsr",value=out(reg) ipsr);
     }
     if ipsr == 0 && cortex_m::register::control::read().bits() & 1 != 0 {
+
         unsafe {
             core::arch::asm!("svc #255");
         }
@@ -301,6 +387,33 @@ unsafe extern "C" fn BusFault() {
 }
 #[unsafe(no_mangle)]
 extern "C" fn memory_fault(psp: u32, exc: u32) {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     fatal();
 }
 #[cortex_m_rt::exception]

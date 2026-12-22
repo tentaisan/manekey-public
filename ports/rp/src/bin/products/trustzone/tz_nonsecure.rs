@@ -1,10 +1,15 @@
 #![no_std]
 #![no_main]
+#![cfg_attr(feature = "rp-jpki-tz-deny-probe", allow(unreachable_code))]
 
 #[cfg(feature = "embassy-rp-rt")]
 compile_error!(
     "tz-nonsecure must not enable embassy-rp/rt; use trustzone-nonsecure-image without chip-rp235xa"
 );
+
+
+
+
 
 use core::future::poll_fn;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -26,6 +31,16 @@ use manekey::frontend::ingress::{IngressArbiter, IngressId, IngressKind};
 use manekey::transport::usb::embassy::HidTransport;
 use static_cell::StaticCell;
 
+
+
+
+
+
+
+use rp_pac::TIMER0 as POLL_TIMER;
+
+
+
 const SECURE_GATEWAY_ADDRESS: u32 = 0x100f_f001;
 const CTAPHID_POLL_INTERVAL_US: u32 = 100_000;
 const USB_INGRESS: IngressId = IngressId::new(IngressKind::UsbHid, 0);
@@ -38,25 +53,37 @@ bind_interrupts!(struct NonsecureIrqs {
 });
 
 fn arm_next_poll_tick() {
-    let deadline = rp_pac::TIMER0
+    let deadline = POLL_TIMER
         .timerawl()
         .read()
         .wrapping_add(CTAPHID_POLL_INTERVAL_US);
-    rp_pac::TIMER0.alarm(0).write_value(deadline);
+    POLL_TIMER.alarm(0).write_value(deadline);
 }
 
 fn init_poll_timer() {
-    rp_pac::TIMER0.intr().write(|w| w.set_alarm(0, true));
-    rp_pac::TIMER0.inte().write(|w| w.set_alarm(0, true));
+    POLL_TIMER.intr().write(|w| w.set_alarm(0, true));
+    POLL_TIMER.inte().write(|w| w.set_alarm(0, true));
     arm_next_poll_tick();
     unsafe {
+
         cortex_m::peripheral::NVIC::unmask(rp_pac::Interrupt::TIMER0_IRQ_0);
+
+
     }
 }
 
 #[unsafe(no_mangle)]
+
 unsafe extern "C" fn TIMER0_IRQ_0() {
-    rp_pac::TIMER0.intr().write(|w| w.set_alarm(0, true));
+    poll_timer_interrupt();
+}
+
+
+
+
+
+fn poll_timer_interrupt() {
+    POLL_TIMER.intr().write(|w| w.set_alarm(0, true));
     arm_next_poll_tick();
     TIMER_TICKS.fetch_add(1, Ordering::Release);
     TIMER_WAKER.wake();
@@ -76,25 +103,57 @@ async fn next_poll_tick(last_tick: &mut u32) {
     .await
 }
 
+
 #[embassy_executor::main]
-/// Initialize once with Secure-configured USB/TIMER0 and delegated IRQs; use the matching validated gateway image.
+#[cfg_attr(feature = "rp-jpki-tz-deny-probe", allow(unreachable_code))]
+
 async fn main(_spawner: Spawner) {
+
+
+
+
+
+
+
     init_poll_timer();
 
     let gateway = unsafe { ArmGatewayBackend::new(SECURE_GATEWAY_ADDRESS) };
+
+
+
+
 
     let usb_peripheral = unsafe { peripherals::USB::steal() };
     let driver = Driver::new(usb_peripheral, NonsecureIrqs);
     let identity =
         CtaphidUsbDeviceInfo::new("RP2350 TrustZone HID", "12345678").with_manufacturer("You");
+
     let mut config = Config::new(identity.vendor_id, identity.product_id);
+
+
+
+
     config.manufacturer = Some(identity.manufacturer);
     config.product = Some(identity.product);
     config.serial_number = identity.serial_number;
     config.max_power = 100;
     config.max_packet_size_0 = REPORT_SIZE_U8;
 
+
+
+
+
+
+
+
     static CONFIG_DESCRIPTOR: StaticCell<[u8; 256]> = StaticCell::new();
+
+
+
+
+
+
+
     static BOS_DESCRIPTOR: StaticCell<[u8; 256]> = StaticCell::new();
     static MSOS_DESCRIPTOR: StaticCell<[u8; 256]> = StaticCell::new();
     static CONTROL_BUF: StaticCell<[u8; REPORT_SIZE]> = StaticCell::new();
@@ -107,6 +166,10 @@ async fn main(_spawner: Spawner) {
         MSOS_DESCRIPTOR.init([0; 256]),
         CONTROL_BUF.init([0; REPORT_SIZE]),
     );
+
+
+
+
     let hid_config = embassy_usb::class::hid::Config {
         hid_subclass: HidSubclass::No,
         hid_boot_protocol: HidBootProtocol::None,
@@ -126,6 +189,8 @@ async fn main(_spawner: Spawner) {
 
     _spawner.spawn(usb_task(usb).unwrap());
     _spawner.spawn(hid_task(transport, arbiter).unwrap());
+
+
 }
 
 #[embassy_executor::task]
@@ -165,7 +230,19 @@ async fn hid_task(
                 }
                 next_poll_tick(&mut last_tick).await;
             }
-            Either::Second(()) => frontend.poll(&mut arbiter, USB_INGRESS),
+            Either::Second(()) => {
+
+
+
+
+
+
+
+
+
+
+                frontend.poll(&mut arbiter, USB_INGRESS);
+            }
         }
     }
 }

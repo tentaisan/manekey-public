@@ -95,6 +95,24 @@ jobs:
           rustup target add wasm32-unknown-unknown --toolchain 1.98.1
           bash scripts/build-host-release.sh "$PRODUCT"
 
+  openpgp-setup:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name != 'workflow_dispatch' || (!inputs.pico_draft && !inputs.pico2_draft)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and check OpenPGP PIN setup tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y python3-usb libusb-1.0-0-dev pkg-config
+          rustup toolchain install 1.98.1 --profile minimal
+          /usr/bin/python3 tools/openpgp-setup/openpgp_setup.py --help
+          cargo +1.98.1 run --release --locked --target host-tuple \
+            --manifest-path tools/openpgp-setup/Cargo.toml \
+            --target-dir target/openpgp-setup -- --help
+
   port-checks:
     if: github.event_name != 'workflow_dispatch' || (!inputs.pico_draft && !inputs.pico2_draft)
     runs-on: ubuntu-24.04
@@ -206,6 +224,82 @@ jobs:
         run: |
           unset LIBCLANG_PATH
           cargo +1.98.1 build --release --locked --no-default-features --target "$TARGET" --bin "$BINARY" --features "$FEATURES"
+
+  rp2350-images:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name != 'workflow_dispatch' || (!inputs.pico_draft && !inputs.pico2_draft)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: pico2-arm
+            target: thumbv8m.main-none-eabihf
+          - group: pico2w-arm
+            target: thumbv8m.main-none-eabihf
+          - group: pico2-riscv
+            target: riscv32imac-unknown-none-elf
+          - group: pico2w-riscv
+            target: riscv32imac-unknown-none-elf
+          - group: rp2350-zero
+            target: thumbv8m.main-none-eabihf
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Rust and UF2 converter
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libudev-dev pkg-config
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup target add "$TARGET" --toolchain 1.98.1
+          cargo +1.98.1 install elf2uf2-rs --git https://github.com/JoNil/elf2uf2-rs.git --rev f14bf2d981772cd9fbe5bac33b685719caac1add --locked
+      - name: Install Arm tools
+        if: matrix.target == 'thumbv8m.main-none-eabihf'
+        run: |
+          sudo apt-get install --no-install-recommends -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+          cargo +1.98.1 install flip-link --version 0.1.11 --locked
+      - name: Install RISC-V tools
+        if: matrix.target == 'riscv32imac-unknown-none-elf'
+        run: |
+          archive="$RUNNER_TEMP/riscv32-esp-elf.tar.xz"
+          curl --fail --location --retry 3 https://github.com/espressif/crosstool-NG/releases/download/esp-15.2.0_20251204/riscv32-esp-elf-15.2.0_20251204-x86_64-linux-gnu.tar.xz --output "$archive"
+          printf '%s  %s\n' ace5aae6afe98f754947be043d40173e2e22ace57754b11a394b7238eefa01cf "$archive" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          tools="$RUNNER_TEMP/riscv32-esp-elf/bin"
+          {
+            echo "CC_riscv32imac_unknown_none_elf=$tools/riscv32-esp-elf-gcc"
+            echo "AR_riscv32imac_unknown_none_elf=$tools/riscv32-esp-elf-ar"
+            echo "CFLAGS_riscv32imac_unknown_none_elf=-march=rv32imac -mabi=ilp32"
+          } >> "$GITHUB_ENV"
+      - name: Install Rust sources for the PMP user image
+        if: matrix.group == 'pico2w-riscv'
+        run: rustup component add rust-src --toolchain 1.98.1
+      - name: Obtain Mbed TLS build input
+        run: |
+          archive="$RUNNER_TEMP/mbedtls.tar.gz"
+          curl --fail --location --retry 3 https://github.com/Mbed-TLS/mbedtls/archive/refs/tags/v3.6.7.tar.gz --output "$archive"
+          printf '%s  %s\n' 7312b70b067b6a271961c8d36c3b8f9ba3e86fe6b26f18af13cd70430ee52ed1 "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "MANEKEY_MBEDTLS_SOURCE=$RUNNER_TEMP/mbedtls-3.6.7" >> "$GITHUB_ENV"
+      - name: Obtain wireless build input
+        if: startsWith(matrix.group, 'pico2w')
+        run: |
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/embassy-rs/embassy/0af1937a5ac77f52fea943b677088c38ef9e91c6/cyw43-firmware/nvram_rp2040.bin --output "$RUNNER_TEMP/nvram.bin"
+          printf '%s  %s\n' 4904bdbb0c937bd0ac2eb2a1d62f2da4dd90e32082384e02874e8d671b0f330d "$RUNNER_TEMP/nvram.bin" | sha256sum --check
+          echo "MANEKEY_CYW43_NVRAM_FILE=$RUNNER_TEMP/nvram.bin" >> "$GITHUB_ENV"
+      - name: Build RP2350 images
+        env:
+          GROUP: ${{ matrix.group }}
+          INCLUDE_INITIALIZATION: ${{ inputs.include_initialization }}
+        run: |
+          args=("$GROUP")
+          if [[ "$GROUP" == pico2-arm && "$INCLUDE_INITIALIZATION" == true ]]; then
+            args+=(--include-initialization)
+          fi
+          python3 scripts/build-rp2350-images.py "${args[@]}"
 
   xtensa-checks:
     if: github.event_name != 'workflow_dispatch' || (!inputs.pico_draft && !inputs.pico2_draft)

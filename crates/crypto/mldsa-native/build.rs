@@ -4,9 +4,13 @@ fn main() {
     println!("cargo:rerun-if-changed=upstream/mldsa_native.h");
     println!("cargo:rerun-if-changed=upstream/mldsa_native_config.h");
     println!("cargo:rerun-if-changed=src/bridge.c");
+    println!("cargo:rerun-if-changed=src/heap_scratch.h");
     println!("cargo:rerun-if-changed=freestanding/include/string.h");
 
     let mut build = cc::Build::new();
+    if std::env::var_os("CARGO_FEATURE_HEAP_SCRATCH").is_some() {
+        build.flag("-include").flag("src/heap_scratch.h");
+    }
     build
         .include("upstream")
         .file("upstream/mldsa_native.c")
@@ -18,6 +22,10 @@ fn main() {
         .define("MLD_CONFIG_NO_RANDOMIZED_API", None)
         .flag_if_supported("-std=c99")
         .warnings_into_errors(true);
+
+
+
+
 
     let riscv_march = match std::env::var("TARGET").as_deref() {
         Ok("riscv32imc-unknown-none-elf") => Some("rv32imc"),
@@ -40,6 +48,7 @@ fn main() {
             _ => None,
         };
         if let Some(compiler) = compiler {
+
             build
                 .compiler(compiler)
                 .flag("-mlongcalls")

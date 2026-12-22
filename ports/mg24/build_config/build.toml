@@ -1,0 +1,1114 @@
+# EFR32MG24 build inputs for the ordinary Direct, Task, and physical setup profiles.
+sdk_revision = "bff5d377bd6f08bb1da54a1c91647da595b02f25"
+board_revision = "b28b3390480ffe4e7b85535794ee6df12edc9265"
+cpu_flags = [
+  "-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=hard", "-mfpu=fpv5-sp-d16",
+]
+c_flags = [
+  "-Os", "-ffunction-sections", "-fdata-sections",
+]
+
+[board]
+sl_device_init_hfxo_config = "a0cd00549d1bb72f8aefe272e4c9a2f7f828a03bd289acd6c24490e28eb5c1f0"
+sl_rail_util_pa_config = "49ba64924adad3facce9f0fd4f859a11ec231ecf00b856c86ea3342138fc30c8"
+
+[archive."bluetooth_host"]
+path = "protocol/bluetooth/lib/libbluetooth_host_efr32xg24_gcc_release.a"
+sha256 = "27dd331af5cae646aad8e772ee7d0934f5bfc712f8fb9eb374630a946c912dc7"
+
+[archive."bluetooth_controller"]
+path = "protocol/bluetooth/bgstack/ll/lib/libbluetooth_controller_efr32xg24_gcc_release.a"
+sha256 = "4440d8ed63081df122702f5a00ef141134727d9251947de093deb7df8e179167"
+
+[archive."bgcommon"]
+path = "protocol/bluetooth/bgcommon/lib/libbgcommon_efr32xg24_gcc_release.a"
+sha256 = "01f45ff9639a24b02c57d3ceaedf592f31f29873ca788f22b24f5b2c930b682e"
+
+[archive."rail"]
+path = "platform/radio/rail_lib/autogen/librail_release/librail_efr32xg24_gcc_release.a"
+sha256 = "072f0ff0eb708091e49a3fd536c45f4f0568ed6f163c2889f5a8536b234c66a2"
+
+[patch."sl_se_manager_key_handling.c"]
+source = "platform/security/sl_component/se_manager/src/sl_se_manager_key_handling.c"
+file = "se_dma_ram_constants.patch"
+
+[patch."sli_protocol_crypto_radioaes.c"]
+source = "platform/security/sl_component/sl_protocol_crypto/src/sli_protocol_crypto_radioaes.c"
+file = "radio_dma_ram_constants.patch"
+
+[profile.direct]
+compile = [
+  "bluetooth-stack", "bluetooth-platform", "bluetooth-system", "bluetooth-clock",
+  "bluetooth-timer", "bluetooth-allocation", "bluetooth-heap", "direct-sdk-board",
+  "direct-board", "direct-board-init", "direct-psa", "direct-psa-sign", "direct-se-service",
+  "direct-radio", "direct-bonds", "direct-allocation",
+]
+link = [
+  "direct-board", "direct-stack", "direct-psa", "direct-radio",
+]
+link_objects = [
+  "stack.ble.o", "psa.o", "radio.o", "pskey.o", "calloc.o",
+]
+
+[profile.task]
+compile = [
+  "task-runtime", "task-system", "task-clock", "task-psa", "task-psa-sign", "task-se-service",
+  "task-psa-storage", "task-sdk-board", "task-board", "task-board-init", "task-radio",
+]
+link = [
+  "task-runtime", "direct-psa", "task-board", "direct-radio",
+]
+link_objects = [
+  "rtos/rtos-partial.o", "psa.o", "board.o", "radio.o",
+]
+
+[profile.setup]
+compile = [
+  "bluetooth-stack", "bluetooth-platform", "bluetooth-system", "bluetooth-clock",
+  "bluetooth-timer", "bluetooth-allocation", "bluetooth-heap", "direct-sdk-board",
+  "direct-board", "direct-board-init", "setup-psa", "direct-radio", "direct-bonds",
+  "direct-allocation",
+]
+link = [
+  "setup-board", "setup-stack", "setup-psa", "direct-radio",
+]
+link_objects = [
+  "stack.ble.o", "psa.o", "radio.o", "pskey.o", "calloc.o",
+]
+
+[compile.bluetooth-stack]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT",
+  "-DMANEKEY_MG24_FULL_GATT",
+]
+sources = "bluetooth-stack"
+includes = "bluetooth-stack"
+
+[compile.bluetooth-platform]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT",
+  "-DMANEKEY_MG24_FULL_GATT", "-DEFR32MG24B220F1536IM48",
+]
+sources = "bluetooth-platform"
+includes = "bluetooth-platform"
+
+[compile.bluetooth-system]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT",
+  "-DMANEKEY_MG24_FULL_GATT", "-DEFR32MG24B220F1536IM48", "-mcmse",
+]
+sources = "bluetooth-system"
+includes = "bluetooth-platform"
+
+[compile.bluetooth-clock]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT",
+  "-DMANEKEY_MG24_FULL_GATT", "-DEFR32MG24B220F1536IM48", "-include",
+  "$port/src/ble_clock_access.h",
+]
+sources = "bluetooth-clock"
+includes = "bluetooth-platform"
+
+[compile.bluetooth-timer]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT",
+  "-DMANEKEY_MG24_FULL_GATT", "-DEFR32MG24B220F1536IM48",
+]
+sources = "bluetooth-timer"
+includes = "bluetooth-timer"
+
+[compile.bluetooth-allocation]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT",
+  "-DMANEKEY_MG24_FULL_GATT", "-DEFR32MG24B220F1536IM48",
+]
+sources = "bluetooth-allocation"
+includes = "bluetooth-allocation"
+
+[compile.bluetooth-heap]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT",
+  "-DMANEKEY_MG24_FULL_GATT", "-DEFR32MG24B220F1536IM48",
+]
+sources = "bluetooth-heap"
+includes = "bluetooth-heap"
+
+[compile.direct-sdk-board]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DEFR32MG24B220F1536IM48",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DSL_CATALOG_POWER_MANAGER_PRESENT",
+  "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DDEBUG_EFM",
+  "-DSL_RAIL_UTIL_PA_CONFIG_HEADER=\"sl_rail_util_pa_config.h\"",
+  "-DMANEKEY_MG24_GATT_PROFILE_RUNTIME", "-DMANEKEY_MG24_PHYSICAL_UP",
+  "-DMANEKEY_MG24_COMPOSITE_TURN", "-DMANEKEY_MG24_UART_IRQ_CANDIDATE",
+  "-DMANEKEY_MG24_DMA_FENCE",
+]
+sources = "direct-sdk-board"
+includes = "direct-sdk-board"
+
+[compile.direct-board]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DEFR32MG24B220F1536IM48",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DSL_CATALOG_POWER_MANAGER_PRESENT",
+  "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DDEBUG_EFM",
+  "-DSL_RAIL_UTIL_PA_CONFIG_HEADER=\"sl_rail_util_pa_config.h\"",
+  "-DMANEKEY_MG24_GATT_PROFILE_RUNTIME", "-DMANEKEY_MG24_PHYSICAL_UP",
+  "-DMANEKEY_MG24_COMPOSITE_TURN", "-DMANEKEY_MG24_UART_IRQ_CANDIDATE",
+  "-DMANEKEY_MG24_DMA_FENCE",
+]
+sources = "direct-board"
+includes = "direct-board"
+
+[compile.direct-board-init]
+flags = [
+  "-std=c11", "-ffreestanding", "-Wall", "-Wextra", "-Werror", "-DEFR32MG24B220F1536IM48",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DSL_CATALOG_POWER_MANAGER_PRESENT",
+  "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DDEBUG_EFM",
+  "-DSL_RAIL_UTIL_PA_CONFIG_HEADER=\"sl_rail_util_pa_config.h\"",
+  "-DMANEKEY_MG24_GATT_PROFILE_RUNTIME", "-DMANEKEY_MG24_PHYSICAL_UP",
+  "-DMANEKEY_MG24_COMPOSITE_TURN", "-DMANEKEY_MG24_UART_IRQ_CANDIDATE",
+  "-DMANEKEY_MG24_DMA_FENCE", "-mcmse",
+]
+sources = "direct-board-init"
+includes = "direct-board"
+
+[compile.direct-psa]
+flags = [
+  "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+]
+sources = "direct-psa"
+includes = "direct-psa"
+
+[compile.direct-psa-sign]
+flags = [
+  "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+  "-DMANEKEY_MG24_PLAIN_SIGN_BRIDGE_ARM_OFFLINE",
+]
+sources = "direct-psa-sign"
+includes = "direct-psa"
+
+[compile.direct-se-service]
+flags = [
+  "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+  "-DMANEKEY_MG24_HSE_PLAIN_SIGN_ARM_OFFLINE",
+]
+sources = "direct-se-service"
+includes = "direct-psa"
+
+[compile.direct-radio]
+flags = [
+  "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-DEFR32MG24B220F1536IM48",
+  "-DSL_TRUSTZONE_PERIPHERAL_CMU_S=0", "-DSL_TRUSTZONE_PERIPHERAL_RADIOAES_S=0",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DSL_CATALOG_PSA_CRYPTO_PRESENT",
+  "-DSLI_RADIOAES_REQUIRES_MASKING", "-DDEBUG_EFM", "-DMBEDTLS_CONFIG_FILE=\"psa_ble_config.h\"",
+]
+sources = "direct-radio"
+includes = "direct-radio"
+
+[compile.direct-bonds]
+flags = [
+  "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+]
+sources = "direct-bonds"
+includes = "direct-bonds"
+
+[compile.direct-allocation]
+flags = [
+  "-std=c11", "-ffreestanding", "-fno-builtin", "-DMANEKEY_MG24_EXPORT_CALLOC",
+]
+sources = "direct-allocation"
+
+[compile.task-runtime]
+flags = [
+  "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+  "-DEFR32MG24B220F1536IM48", "-DMANEKEY_MG24_RTOS_CANDIDATE", "-DMANEKEY_MG24_FULL_GATT",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DSL_CATALOG_POWER_MANAGER_PRESENT",
+  "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DMBEDTLS_CONFIG_FILE=\"psa_ble_config.h\"",
+  "-DMBEDTLS_PSA_CRYPTO_STORAGE_C",
+]
+sources = "task-runtime"
+includes = "task-runtime"
+
+[compile.task-system]
+flags = [
+  "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+  "-DEFR32MG24B220F1536IM48", "-DMANEKEY_MG24_RTOS_CANDIDATE", "-DMANEKEY_MG24_FULL_GATT",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DSL_CATALOG_POWER_MANAGER_PRESENT",
+  "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DMBEDTLS_CONFIG_FILE=\"psa_ble_config.h\"",
+  "-DMBEDTLS_PSA_CRYPTO_STORAGE_C", "-mcmse",
+]
+sources = "task-system"
+includes = "task-runtime"
+
+[compile.task-clock]
+flags = [
+  "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+  "-DEFR32MG24B220F1536IM48", "-DMANEKEY_MG24_RTOS_CANDIDATE", "-DMANEKEY_MG24_FULL_GATT",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DMANEKEY_MG24_BOARD_STARTUP",
+  "-DMANEKEY_MG24_UART_IRQ_CANDIDATE", "-DSL_CATALOG_POWER_MANAGER_PRESENT",
+  "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DMBEDTLS_CONFIG_FILE=\"psa_ble_config.h\"",
+  "-DMBEDTLS_PSA_CRYPTO_STORAGE_C", "-include", "$port/src/ble_clock_access.h",
+]
+sources = "task-clock"
+includes = "task-runtime"
+
+[compile.task-psa]
+flags = [
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+]
+sources = "task-psa"
+includes = "task-psa"
+
+[compile.task-psa-sign]
+flags = [
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+  "-DMANEKEY_MG24_PLAIN_SIGN_BRIDGE_ARM_OFFLINE",
+]
+sources = "direct-psa-sign"
+includes = "task-psa"
+
+[compile.task-se-service]
+flags = [
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+  "-DMANEKEY_MG24_HSE_PLAIN_SIGN_ARM_OFFLINE",
+]
+sources = "direct-se-service"
+includes = "task-psa"
+
+[compile.task-psa-storage]
+flags = [
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+  "-DMANEKEY_MG24_RTOS_CANDIDATE",
+]
+sources = "task-psa-storage"
+includes = "task-psa"
+
+[compile.task-sdk-board]
+flags = [
+  "-DMANEKEY_MG24_RTOS_CANDIDATE", "-DMANEKEY_MG24_COMPOSITE_TURN", "-std=c11", "-ffreestanding",
+  "-Wall", "-Wextra", "-Werror", "-DEFR32MG24B220F1536IM48", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DDEBUG_EFM",
+  "-DSL_RAIL_UTIL_PA_CONFIG_HEADER=\"sl_rail_util_pa_config.h\"",
+  "-DMANEKEY_MG24_GATT_PROFILE_RUNTIME", "-DMANEKEY_MG24_PHYSICAL_UP",
+  "-DMANEKEY_MG24_COMPOSITE_TURN", "-DMANEKEY_MG24_UART_IRQ_CANDIDATE",
+  "-DMANEKEY_MG24_DMA_FENCE",
+]
+sources = "direct-sdk-board"
+includes = "task-sdk-board"
+
+[compile.task-board]
+flags = [
+  "-DMANEKEY_MG24_RTOS_CANDIDATE", "-DMANEKEY_MG24_COMPOSITE_TURN", "-std=c11", "-ffreestanding",
+  "-Wall", "-Wextra", "-Werror", "-DEFR32MG24B220F1536IM48", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DDEBUG_EFM",
+  "-DSL_RAIL_UTIL_PA_CONFIG_HEADER=\"sl_rail_util_pa_config.h\"",
+  "-DMANEKEY_MG24_GATT_PROFILE_RUNTIME", "-DMANEKEY_MG24_PHYSICAL_UP",
+  "-DMANEKEY_MG24_COMPOSITE_TURN", "-DMANEKEY_MG24_UART_IRQ_CANDIDATE",
+  "-DMANEKEY_MG24_DMA_FENCE",
+]
+sources = "task-board"
+includes = "task-board"
+
+[compile.task-board-init]
+flags = [
+  "-DMANEKEY_MG24_RTOS_CANDIDATE", "-DMANEKEY_MG24_COMPOSITE_TURN", "-std=c11", "-ffreestanding",
+  "-Wall", "-Wextra", "-Werror", "-DEFR32MG24B220F1536IM48", "-DSL_COMPONENT_CATALOG_PRESENT",
+  "-DSL_CATALOG_POWER_MANAGER_PRESENT", "-DSL_CATALOG_HFXO_MANAGER_PRESENT", "-DDEBUG_EFM",
+  "-DSL_RAIL_UTIL_PA_CONFIG_HEADER=\"sl_rail_util_pa_config.h\"",
+  "-DMANEKEY_MG24_GATT_PROFILE_RUNTIME", "-DMANEKEY_MG24_PHYSICAL_UP",
+  "-DMANEKEY_MG24_COMPOSITE_TURN", "-DMANEKEY_MG24_UART_IRQ_CANDIDATE",
+  "-DMANEKEY_MG24_DMA_FENCE", "-mcmse",
+]
+sources = "direct-board-init"
+includes = "task-board"
+
+[compile.task-radio]
+flags = [
+  "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-DEFR32MG24B220F1536IM48",
+  "-DSL_TRUSTZONE_PERIPHERAL_CMU_S=0", "-DSL_TRUSTZONE_PERIPHERAL_RADIOAES_S=0",
+  "-DSL_COMPONENT_CATALOG_PRESENT", "-DSL_CATALOG_PSA_CRYPTO_PRESENT",
+  "-DSLI_RADIOAES_REQUIRES_MASKING", "-DDEBUG_EFM", "-DMBEDTLS_CONFIG_FILE=\"psa_ble_config.h\"",
+]
+sources = "direct-radio"
+includes = "task-radio"
+
+[compile.setup-psa]
+flags = [
+  "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
+  "-DMBEDTLS_CONFIG_FILE=\"psa_ble_se_config.h\"", "-DEFR32MG24B220F1536IM48",
+]
+sources = "setup-psa"
+includes = "direct-psa"
+
+[include]
+bluetooth-stack = [
+  "$port/build_config/ble_advertiser_config", "$sdk/protocol/bluetooth/inc",
+  "$sdk/protocol/bluetooth/config", "$sdk/protocol/bluetooth/bgstack/ll/inc",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+]
+bluetooth-platform = [
+  "$port/build_config/ble_advertiser_config", "$sdk/protocol/bluetooth/inc",
+  "$sdk/protocol/bluetooth/config", "$sdk/protocol/bluetooth/bgstack/ll/inc",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/emlib/inc", "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+]
+bluetooth-timer = [
+  "$port/build_config/ble_advertiser_config", "$sdk/protocol/bluetooth/inc",
+  "$sdk/protocol/bluetooth/config", "$sdk/protocol/bluetooth/bgstack/ll/inc",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/emlib/inc", "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/platform/service/sleeptimer/inc", "$sdk/platform/service/sleeptimer/config",
+  "$sdk/platform/service/sleeptimer/src", "$sdk/platform/peripheral/inc",
+]
+bluetooth-allocation = [
+  "$port/build_config/ble_advertiser_config", "$sdk/protocol/bluetooth/inc",
+  "$sdk/protocol/bluetooth/config", "$sdk/protocol/bluetooth/bgstack/ll/inc",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/emlib/inc", "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/util/silicon_labs/silabs_core/memory_manager",
+]
+bluetooth-heap = [
+  "$port/build_config/ble_advertiser_config", "$sdk/protocol/bluetooth/inc",
+  "$sdk/protocol/bluetooth/config", "$sdk/protocol/bluetooth/bgstack/ll/inc",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/emlib/inc", "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$port/../../crates/platform-support/c",
+]
+direct-sdk-board = [
+  "$port/build_config/ble_advertiser_config", "$out/board", "$sdk/platform/emdrv/nvm3/inc",
+  "$sdk/platform/emdrv/common/inc", "$sdk/platform/security/sl_component/sl_protocol_crypto/src",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include", "$sdk/platform/emlib/inc",
+  "$sdk/protocol/bluetooth/inc", "$sdk/platform/service/device_init/inc",
+  "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/src",
+  "$sdk/platform/service/power_manager/config", "$sdk/platform/service/sleeptimer/inc",
+  "$sdk/platform/service/sleeptimer/src", "$sdk/platform/service/sleeptimer/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/service/hfxo_manager/src", "$sdk/platform/radio/rail_lib/common",
+  "$sdk/platform/radio/rail_lib/chip/efr32/efr32xg2x",
+  "$sdk/platform/radio/rail_lib/plugin/pa-conversions",
+]
+direct-board = [
+  "$port/build_config/ble_advertiser_config", "$out/board", "$sdk/platform/emdrv/nvm3/inc",
+  "$sdk/platform/emdrv/common/inc", "$sdk/platform/security/sl_component/sl_protocol_crypto/src",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include", "$sdk/platform/emlib/inc",
+  "$sdk/protocol/bluetooth/inc", "$sdk/platform/service/device_init/inc",
+  "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/src",
+  "$sdk/platform/service/power_manager/config", "$sdk/platform/service/sleeptimer/inc",
+  "$sdk/platform/service/sleeptimer/src", "$sdk/platform/service/sleeptimer/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/service/hfxo_manager/src", "$sdk/platform/radio/rail_lib/common",
+  "$sdk/platform/radio/rail_lib/chip/efr32/efr32xg2x",
+  "$sdk/platform/radio/rail_lib/plugin/pa-conversions", "$port/src",
+]
+direct-psa = [
+  "$port/src", "$sdk/util/third_party/mbedtls/include", "$sdk/util/third_party/mbedtls/library",
+  "$sdk/platform/security/sl_component/sl_mbedtls_support/inc",
+  "$sdk/platform/security/sl_component/sl_mbedtls_support/config",
+  "$sdk/platform/security/sl_component/sl_psa_driver/inc",
+  "$sdk/platform/security/sl_component/se_manager/inc",
+  "$sdk/platform/security/sl_component/se_manager/src",
+  "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include", "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/common/inc", "$sdk/platform/emlib/inc",
+]
+direct-radio = [
+  "$port/build_config/ble_advertiser_config", "$sdk/platform/common/inc",
+  "$sdk/platform/emlib/inc", "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/security/sl_component/sl_protocol_crypto/src",
+  "$sdk/platform/security/sl_component/se_manager/src",
+  "$sdk/platform/security/sl_component/se_manager/inc", "$sdk/util/third_party/mbedtls/include",
+]
+direct-bonds = [
+  "$port/src", "$sdk/platform/emdrv/nvm3/inc", "$sdk/platform/emdrv/common/inc",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include",
+]
+task-runtime = [
+  "$port/build_config/task", "$port/src", "$sdk/util/third_party/freertos/config/series2",
+  "$sdk/util/third_party/freertos/kernel/include",
+  "$sdk/util/third_party/freertos/kernel/portable/GCC/ARM_CM33_NTZ/non_secure",
+  "$sdk/util/third_party/freertos/cmsis/Include", "$sdk/platform/CMSIS/RTOS2/Include",
+  "$sdk/platform/CMSIS/Core/Include", "$sdk/protocol/bluetooth/inc",
+  "$sdk/protocol/bluetooth/config", "$sdk/protocol/bluetooth/bgstack/ll/inc",
+  "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include", "$sdk/platform/emlib/inc",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/config",
+  "$sdk/platform/service/sleeptimer/inc", "$sdk/platform/service/sleeptimer/config",
+  "$sdk/platform/service/sleeptimer/src", "$sdk/platform/peripheral/inc",
+  "$sdk/util/silicon_labs/silabs_core/memory_manager", "$port/../../crates/platform-support/c",
+  "$sdk/platform/common/inc", "$sdk/platform/emdrv/nvm3/inc", "$sdk/platform/emdrv/common/inc",
+  "$sdk/util/third_party/mbedtls/include", "$sdk/util/third_party/mbedtls/library",
+  "$sdk/platform/security/sl_component/sl_mbedtls_support/inc",
+  "$sdk/platform/security/sl_component/sl_psa_driver/inc",
+]
+task-psa = [
+  "$port/build_config/task", "$sdk/platform/CMSIS/RTOS2/Include",
+  "$sdk/util/third_party/freertos/config/series2",
+  "$sdk/util/third_party/freertos/kernel/include",
+  "$sdk/util/third_party/freertos/kernel/portable/GCC/ARM_CM33_NTZ/non_secure", "$port/src",
+  "$sdk/util/third_party/mbedtls/include", "$sdk/util/third_party/mbedtls/library",
+  "$sdk/platform/security/sl_component/sl_mbedtls_support/inc",
+  "$sdk/platform/security/sl_component/sl_mbedtls_support/config",
+  "$sdk/platform/security/sl_component/sl_psa_driver/inc",
+  "$sdk/platform/security/sl_component/se_manager/inc",
+  "$sdk/platform/security/sl_component/se_manager/src",
+  "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include", "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/common/inc", "$sdk/platform/emlib/inc",
+]
+task-sdk-board = [
+  "$port/build_config/task", "$sdk/platform/CMSIS/RTOS2/Include",
+  "$sdk/util/third_party/freertos/config/series2",
+  "$sdk/util/third_party/freertos/kernel/include",
+  "$sdk/util/third_party/freertos/kernel/portable/GCC/ARM_CM33_NTZ/non_secure",
+  "$port/build_config/ble_advertiser_config", "$out/board", "$sdk/platform/emdrv/nvm3/inc",
+  "$sdk/platform/emdrv/common/inc", "$sdk/platform/security/sl_component/sl_protocol_crypto/src",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include", "$sdk/platform/emlib/inc",
+  "$sdk/protocol/bluetooth/inc", "$sdk/platform/service/device_init/inc",
+  "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/src",
+  "$sdk/platform/service/power_manager/config", "$sdk/platform/service/sleeptimer/inc",
+  "$sdk/platform/service/sleeptimer/src", "$sdk/platform/service/sleeptimer/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/service/hfxo_manager/src", "$sdk/platform/radio/rail_lib/common",
+  "$sdk/platform/radio/rail_lib/chip/efr32/efr32xg2x",
+  "$sdk/platform/radio/rail_lib/plugin/pa-conversions",
+]
+task-board = [
+  "$port/build_config/task", "$sdk/platform/CMSIS/RTOS2/Include",
+  "$sdk/util/third_party/freertos/config/series2",
+  "$sdk/util/third_party/freertos/kernel/include",
+  "$sdk/util/third_party/freertos/kernel/portable/GCC/ARM_CM33_NTZ/non_secure",
+  "$port/build_config/ble_advertiser_config", "$out/board", "$sdk/platform/emdrv/nvm3/inc",
+  "$sdk/platform/emdrv/common/inc", "$sdk/platform/security/sl_component/sl_protocol_crypto/src",
+  "$sdk/platform/common/inc", "$sdk/platform/CMSIS/Core/Include", "$sdk/platform/emlib/inc",
+  "$sdk/protocol/bluetooth/inc", "$sdk/platform/service/device_init/inc",
+  "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/platform/service/power_manager/inc", "$sdk/platform/service/power_manager/src",
+  "$sdk/platform/service/power_manager/config", "$sdk/platform/service/sleeptimer/inc",
+  "$sdk/platform/service/sleeptimer/src", "$sdk/platform/service/sleeptimer/config",
+  "$sdk/platform/service/hfxo_manager/inc", "$sdk/platform/service/hfxo_manager/config",
+  "$sdk/platform/service/hfxo_manager/src", "$sdk/platform/radio/rail_lib/common",
+  "$sdk/platform/radio/rail_lib/chip/efr32/efr32xg2x",
+  "$sdk/platform/radio/rail_lib/plugin/pa-conversions", "$port/src",
+]
+task-radio = [
+  "$port/build_config/task", "$sdk/platform/CMSIS/RTOS2/Include",
+  "$sdk/util/third_party/freertos/config/series2",
+  "$sdk/util/third_party/freertos/kernel/include",
+  "$sdk/util/third_party/freertos/kernel/portable/GCC/ARM_CM33_NTZ/non_secure",
+  "$port/build_config/ble_advertiser_config", "$sdk/platform/common/inc",
+  "$sdk/platform/emlib/inc", "$sdk/platform/Device/SiliconLabs/EFR32MG24/Include",
+  "$sdk/platform/CMSIS/Core/Include",
+  "$sdk/platform/security/sl_component/sl_protocol_crypto/src",
+  "$sdk/platform/security/sl_component/se_manager/src",
+  "$sdk/platform/security/sl_component/se_manager/inc", "$sdk/util/third_party/mbedtls/include",
+]
+
+[source.bluetooth-stack]
+"stack.ble.o.config.o" = "$sdk/protocol/bluetooth/src/sli_bt_advertiser_config.c"
+"stack.ble.o.connection.o" = "$sdk/protocol/bluetooth/src/sli_bt_connection_config.c"
+"stack.ble.o.dynamic_gattdb.o" = "$sdk/protocol/bluetooth/src/sli_bt_dynamic_gattdb_config.c"
+"stack.ble.o.init.o" = "$sdk/protocol/bluetooth/src/sl_bt_stack_init.c"
+"stack.ble.o.runtime.o" = "$port/src/ble_runtime.c"
+
+[source.bluetooth-platform]
+"stack.ble.o.core.o" = "$sdk/platform/emlib/src/em_core.c"
+"stack.ble.o.em_emu.o" = "$sdk/platform/emlib/src/em_emu.c"
+"stack.ble.o.em_prs.o" = "$sdk/platform/emlib/src/em_prs.c"
+"stack.ble.o.em_system.o" = "$sdk/platform/emlib/src/em_system.c"
+"stack.ble.o.irq.o" = "$port/src/radio_irq_refs.c"
+
+[source.bluetooth-system]
+"stack.ble.o.system.o" = "$sdk/platform/Device/SiliconLabs/EFR32MG24/Source/system_efr32mg24.c"
+
+[source.bluetooth-clock]
+"stack.ble.o.em_cmu.o" = "$sdk/platform/emlib/src/em_cmu.c"
+
+[source.bluetooth-timer]
+"stack.ble.o.sysrtc.o" = "$sdk/platform/peripheral/src/peripheral_sysrtc.c"
+"stack.ble.o.timer.o" = "$sdk/platform/service/sleeptimer/src/sl_sleeptimer.c"
+"stack.ble.o.timer_hal.o" = "$sdk/platform/service/sleeptimer/src/sl_sleeptimer_hal_sysrtc.c"
+
+[source.bluetooth-allocation]
+"stack.ble.o.malloc.o" = "$sdk/util/silicon_labs/silabs_core/memory_manager/sl_malloc.c"
+
+[source.bluetooth-heap]
+"stack.ble.o.c_heap.o" = "$port/src/c_heap.c"
+
+[source.direct-sdk-board]
+"board/em_gpio.o" = "$sdk/platform/emlib/src/em_gpio.c"
+"board/pa_conversions_efr32.o" = "$sdk/platform/radio/rail_lib/plugin/pa-conversions/pa_conversions_efr32.c"
+"board/pa_curves_efr32.o" = "$sdk/platform/radio/rail_lib/plugin/pa-conversions/pa_curves_efr32.c"
+"board/sl_device_init_hfxo_s2.o" = "$sdk/platform/service/device_init/src/sl_device_init_hfxo_s2.c"
+"board/sl_hfxo_manager.o" = "$sdk/platform/service/hfxo_manager/src/sl_hfxo_manager.c"
+"board/sl_hfxo_manager_hal_s2.o" = "$sdk/platform/service/hfxo_manager/src/sl_hfxo_manager_hal_s2.c"
+"board/sl_power_manager.o" = "$sdk/platform/service/power_manager/src/sl_power_manager.c"
+"board/sl_power_manager_hal_s2.o" = "$sdk/platform/service/power_manager/src/sl_power_manager_hal_s2.c"
+"board/sl_slist.o" = "$sdk/platform/common/src/sl_slist.c"
+
+[source.direct-board]
+"board/ble_board_startup.o" = "$port/src/ble_board_startup.c"
+"board/ble_clock_tree.o" = "$port/src/ble_clock_tree.c"
+"board/ble_event.o" = "$port/src/ble_event.c"
+"board/ble_gatt.o" = "$port/src/ble_gatt.c"
+"board/ble_radio_stop.o" = "$port/src/ble_radio_stop.c"
+"board/ble_ram_entry.o" = "$port/src/ble_ram_entry.c"
+"board/ble_resources.o" = "$port/src/ble_resources.c"
+"board/ble_vectors.o" = "$port/src/ble_vectors.c"
+
+[source.direct-board-init]
+"board/ble_resource_install.o" = "$port/src/ble_resource_install.c"
+"board/ble_vector_install.o" = "$port/src/ble_vector_install.c"
+
+[source.direct-psa]
+"psa/aes.o" = "$sdk/util/third_party/mbedtls/library/aes.c"
+"psa/bignum.o" = "$sdk/util/third_party/mbedtls/library/bignum.c"
+"psa/bignum_core.o" = "$sdk/util/third_party/mbedtls/library/bignum_core.c"
+"psa/bignum_mod.o" = "$sdk/util/third_party/mbedtls/library/bignum_mod.c"
+"psa/bignum_mod_raw.o" = "$sdk/util/third_party/mbedtls/library/bignum_mod_raw.c"
+"psa/ccm.o" = "$sdk/util/third_party/mbedtls/library/ccm.c"
+"psa/cipher.o" = "$sdk/util/third_party/mbedtls/library/cipher.c"
+"psa/cipher_wrap.o" = "$sdk/util/third_party/mbedtls/library/cipher_wrap.c"
+"psa/cmac.o" = "$sdk/util/third_party/mbedtls/library/cmac.c"
+"psa/constant_time.o" = "$sdk/util/third_party/mbedtls/library/constant_time.c"
+"psa/ecdh.o" = "$sdk/util/third_party/mbedtls/library/ecdh.c"
+"psa/ecp.o" = "$sdk/util/third_party/mbedtls/library/ecp.c"
+"psa/ecp_curves.o" = "$sdk/util/third_party/mbedtls/library/ecp_curves.c"
+"psa/em_se.o" = "$sdk/platform/emlib/src/em_se.c"
+"psa/its_bridge.o" = "$port/src/its_bridge.c"
+"psa/platform_util.o" = "$sdk/util/third_party/mbedtls/library/platform_util.c"
+"psa/psa_crypto.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto.c"
+"psa/psa_crypto_aead.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_aead.c"
+"psa/psa_crypto_cipher.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_cipher.c"
+"psa/psa_crypto_client.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_client.c"
+"psa/psa_crypto_driver_wrappers_no_static.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_driver_wrappers_no_static.c"
+"psa/psa_crypto_ecp.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_ecp.c"
+"psa/psa_crypto_mac.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_mac.c"
+"psa/psa_crypto_slot_management.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_slot_management.c"
+"psa/psa_crypto_storage.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_storage.c"
+"psa/psa_rng.o" = "$port/src/psa_rng.c"
+"psa/sl_se_manager.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager.c"
+"psa/sl_se_manager_cipher.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_cipher.c"
+"psa/sl_se_manager_key_derivation.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_key_derivation.c"
+"psa/sl_se_manager_key_handling.o" = "$out/sdk-overrides/sl_se_manager_key_handling.c"
+"psa/sl_se_manager_signature.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_signature.c"
+"psa/sli_psa_crypto.o" = "$sdk/platform/security/sl_component/sl_mbedtls_support/src/sli_psa_crypto.c"
+"psa/sli_psa_driver_common.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_psa_driver_common.c"
+"psa/sli_psa_driver_init.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_psa_driver_init.c"
+"psa/sli_se_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_aead.c"
+"psa/sli_se_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_cipher.c"
+"psa/sli_se_driver_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_key_derivation.c"
+"psa/sli_se_driver_key_management.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_key_management.c"
+"psa/sli_se_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_mac.c"
+"psa/sli_se_opaque_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_aead.c"
+"psa/sli_se_opaque_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_cipher.c"
+"psa/sli_se_opaque_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_mac.c"
+"psa/sli_se_opaque_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_key_derivation.c"
+"psa/sli_se_transparent_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_aead.c"
+"psa/sli_se_transparent_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_cipher.c"
+"psa/sli_se_transparent_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_mac.c"
+"psa/sli_se_transparent_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_key_derivation.c"
+"psa/sli_se_version_dependencies.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_version_dependencies.c"
+
+[source.direct-psa-sign]
+"psa/se_plain_sign_candidate.o" = "$port/src/se_plain_sign_candidate.c"
+
+[source.direct-se-service]
+"psa/se_sdk_command.o" = "$port/src/se_sdk_command.c"
+
+[source.direct-radio]
+"radio/sl_assert.o" = "$sdk/platform/common/src/sl_assert.c"
+"radio/sli_protocol_crypto_radioaes.o" = "$out/sdk-overrides/sli_protocol_crypto_radioaes.c"
+"radio/sli_radioaes_management.o" = "$sdk/platform/security/sl_component/sl_protocol_crypto/src/sli_radioaes_management.c"
+
+[source.direct-bonds]
+"pskey.o" = "$port/src/pskey_bridge.c"
+
+[source.direct-allocation]
+"calloc.o" = "$port/src/c_calloc_candidate.c"
+
+[source.task-runtime]
+"rtos/ble_event.o" = "$port/src/ble_event.c"
+"rtos/ble_runtime.o" = "$port/src/ble_runtime.c"
+"rtos/c_heap.o" = "$port/src/c_heap.c"
+"rtos/cmsis_os2.o" = "$sdk/util/third_party/freertos/cmsis/Source/cmsis_os2.c"
+"rtos/composite_rtos.o" = "$port/src/composite_rtos.c"
+"rtos/composite_rtos_ble.o" = "$port/src/composite_rtos_ble.c"
+"rtos/composite_rtos_bootstrap.o" = "$port/src/composite_rtos_bootstrap.c"
+"rtos/composite_rtos_launch.o" = "$port/src/composite_rtos_launch.c"
+"rtos/composite_rtos_schedule.o" = "$port/src/composite_rtos_schedule.c"
+"rtos/composite_rtos_sdk.o" = "$port/src/composite_rtos_sdk.c"
+"rtos/composite_rtos_sender.o" = "$port/src/composite_rtos_sender.c"
+"rtos/croutine.o" = "$sdk/util/third_party/freertos/kernel/croutine.c"
+"rtos/em_core.o" = "$sdk/platform/emlib/src/em_core.c"
+"rtos/em_emu.o" = "$sdk/platform/emlib/src/em_emu.c"
+"rtos/em_ldma.o" = "$sdk/platform/emlib/src/em_ldma.c"
+"rtos/em_prs.o" = "$sdk/platform/emlib/src/em_prs.c"
+"rtos/em_system.o" = "$sdk/platform/emlib/src/em_system.c"
+"rtos/event_groups.o" = "$sdk/util/third_party/freertos/kernel/event_groups.c"
+"rtos/heap_4.o" = "$sdk/util/third_party/freertos/kernel/portable/MemMang/heap_4.c"
+"rtos/list.o" = "$sdk/util/third_party/freertos/kernel/list.c"
+"rtos/os_systick.o" = "$sdk/platform/CMSIS/RTOS2/Source/os_systick.c"
+"rtos/peripheral_sysrtc.o" = "$sdk/platform/peripheral/src/peripheral_sysrtc.c"
+"rtos/port.o" = "$sdk/util/third_party/freertos/kernel/portable/GCC/ARM_CM33_NTZ/non_secure/port.c"
+"rtos/portasm.o" = "$sdk/util/third_party/freertos/kernel/portable/GCC/ARM_CM33_NTZ/non_secure/portasm.c"
+"rtos/pskey_bridge.o" = "$port/src/pskey_bridge.c"
+"rtos/queue.o" = "$sdk/util/third_party/freertos/kernel/queue.c"
+"rtos/radio_irq_refs.o" = "$port/src/radio_irq_refs.c"
+"rtos/sl_bt_rtos_adaptation.o" = "$sdk/protocol/bluetooth/src/sl_bt_rtos_adaptation.c"
+"rtos/sl_bt_stack_init.o" = "$sdk/protocol/bluetooth/src/sl_bt_stack_init.c"
+"rtos/sl_malloc.o" = "$sdk/util/silicon_labs/silabs_core/memory_manager/sl_malloc.c"
+"rtos/sl_sleeptimer.o" = "$sdk/platform/service/sleeptimer/src/sl_sleeptimer.c"
+"rtos/sl_sleeptimer_hal_sysrtc.o" = "$sdk/platform/service/sleeptimer/src/sl_sleeptimer_hal_sysrtc.c"
+"rtos/sli_bt_advertiser_config.o" = "$sdk/protocol/bluetooth/src/sli_bt_advertiser_config.c"
+"rtos/sli_bt_connection_config.o" = "$sdk/protocol/bluetooth/src/sli_bt_connection_config.c"
+"rtos/sli_bt_dynamic_gattdb_config.o" = "$sdk/protocol/bluetooth/src/sli_bt_dynamic_gattdb_config.c"
+"rtos/stream_buffer.o" = "$sdk/util/third_party/freertos/kernel/stream_buffer.c"
+"rtos/tasks.o" = "$sdk/util/third_party/freertos/kernel/tasks.c"
+"rtos/timers.o" = "$sdk/util/third_party/freertos/kernel/timers.c"
+
+[source.task-system]
+"rtos/system_efr32mg24.o" = "$sdk/platform/Device/SiliconLabs/EFR32MG24/Source/system_efr32mg24.c"
+
+[source.task-clock]
+"rtos/em_cmu.o" = "$sdk/platform/emlib/src/em_cmu.c"
+
+[source.task-psa]
+"psa/aes.o" = "$sdk/util/third_party/mbedtls/library/aes.c"
+"psa/bignum.o" = "$sdk/util/third_party/mbedtls/library/bignum.c"
+"psa/bignum_core.o" = "$sdk/util/third_party/mbedtls/library/bignum_core.c"
+"psa/bignum_mod.o" = "$sdk/util/third_party/mbedtls/library/bignum_mod.c"
+"psa/bignum_mod_raw.o" = "$sdk/util/third_party/mbedtls/library/bignum_mod_raw.c"
+"psa/ccm.o" = "$sdk/util/third_party/mbedtls/library/ccm.c"
+"psa/cipher.o" = "$sdk/util/third_party/mbedtls/library/cipher.c"
+"psa/cipher_wrap.o" = "$sdk/util/third_party/mbedtls/library/cipher_wrap.c"
+"psa/cmac.o" = "$sdk/util/third_party/mbedtls/library/cmac.c"
+"psa/constant_time.o" = "$sdk/util/third_party/mbedtls/library/constant_time.c"
+"psa/ecdh.o" = "$sdk/util/third_party/mbedtls/library/ecdh.c"
+"psa/ecp.o" = "$sdk/util/third_party/mbedtls/library/ecp.c"
+"psa/ecp_curves.o" = "$sdk/util/third_party/mbedtls/library/ecp_curves.c"
+"psa/em_se.o" = "$sdk/platform/emlib/src/em_se.c"
+"psa/platform_util.o" = "$sdk/util/third_party/mbedtls/library/platform_util.c"
+"psa/psa_crypto.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto.c"
+"psa/psa_crypto_aead.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_aead.c"
+"psa/psa_crypto_cipher.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_cipher.c"
+"psa/psa_crypto_client.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_client.c"
+"psa/psa_crypto_driver_wrappers_no_static.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_driver_wrappers_no_static.c"
+"psa/psa_crypto_ecp.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_ecp.c"
+"psa/psa_crypto_mac.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_mac.c"
+"psa/psa_crypto_slot_management.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_slot_management.c"
+"psa/psa_crypto_storage.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_storage.c"
+"psa/psa_rng.o" = "$port/src/psa_rng.c"
+"psa/sl_se_manager.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager.c"
+"psa/sl_se_manager_cipher.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_cipher.c"
+"psa/sl_se_manager_key_derivation.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_key_derivation.c"
+"psa/sl_se_manager_key_handling.o" = "$out/sdk-overrides/sl_se_manager_key_handling.c"
+"psa/sl_se_manager_signature.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_signature.c"
+"psa/sli_psa_crypto.o" = "$sdk/platform/security/sl_component/sl_mbedtls_support/src/sli_psa_crypto.c"
+"psa/sli_psa_driver_common.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_psa_driver_common.c"
+"psa/sli_psa_driver_init.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_psa_driver_init.c"
+"psa/sli_se_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_aead.c"
+"psa/sli_se_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_cipher.c"
+"psa/sli_se_driver_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_key_derivation.c"
+"psa/sli_se_driver_key_management.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_key_management.c"
+"psa/sli_se_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_mac.c"
+"psa/sli_se_opaque_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_aead.c"
+"psa/sli_se_opaque_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_cipher.c"
+"psa/sli_se_opaque_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_mac.c"
+"psa/sli_se_opaque_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_key_derivation.c"
+"psa/sli_se_transparent_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_aead.c"
+"psa/sli_se_transparent_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_cipher.c"
+"psa/sli_se_transparent_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_mac.c"
+"psa/sli_se_transparent_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_key_derivation.c"
+"psa/sli_se_version_dependencies.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_version_dependencies.c"
+
+[source.task-psa-storage]
+"psa/its_bridge.o" = "$port/src/its_bridge.c"
+
+[source.task-board]
+"board/ble_board_startup.o" = "$port/src/ble_board_startup.c"
+"board/ble_clock_tree.o" = "$port/src/ble_clock_tree.c"
+"board/ble_gatt.o" = "$port/src/ble_gatt.c"
+"board/ble_radio_stop.o" = "$port/src/ble_radio_stop.c"
+"board/ble_ram_entry.o" = "$port/src/ble_ram_entry.c"
+"board/ble_resources.o" = "$port/src/ble_resources.c"
+"board/ble_vectors.o" = "$port/src/ble_vectors.c"
+
+[source.setup-psa]
+"psa/aes.o" = "$sdk/util/third_party/mbedtls/library/aes.c"
+"psa/bignum.o" = "$sdk/util/third_party/mbedtls/library/bignum.c"
+"psa/bignum_core.o" = "$sdk/util/third_party/mbedtls/library/bignum_core.c"
+"psa/bignum_mod.o" = "$sdk/util/third_party/mbedtls/library/bignum_mod.c"
+"psa/bignum_mod_raw.o" = "$sdk/util/third_party/mbedtls/library/bignum_mod_raw.c"
+"psa/ccm.o" = "$sdk/util/third_party/mbedtls/library/ccm.c"
+"psa/cipher.o" = "$sdk/util/third_party/mbedtls/library/cipher.c"
+"psa/cipher_wrap.o" = "$sdk/util/third_party/mbedtls/library/cipher_wrap.c"
+"psa/cmac.o" = "$sdk/util/third_party/mbedtls/library/cmac.c"
+"psa/constant_time.o" = "$sdk/util/third_party/mbedtls/library/constant_time.c"
+"psa/ecdh.o" = "$sdk/util/third_party/mbedtls/library/ecdh.c"
+"psa/ecp.o" = "$sdk/util/third_party/mbedtls/library/ecp.c"
+"psa/ecp_curves.o" = "$sdk/util/third_party/mbedtls/library/ecp_curves.c"
+"psa/em_se.o" = "$sdk/platform/emlib/src/em_se.c"
+"psa/its_bridge.o" = "$port/src/its_bridge.c"
+"psa/platform_util.o" = "$sdk/util/third_party/mbedtls/library/platform_util.c"
+"psa/psa_crypto.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto.c"
+"psa/psa_crypto_aead.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_aead.c"
+"psa/psa_crypto_cipher.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_cipher.c"
+"psa/psa_crypto_client.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_client.c"
+"psa/psa_crypto_driver_wrappers_no_static.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_driver_wrappers_no_static.c"
+"psa/psa_crypto_ecp.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_ecp.c"
+"psa/psa_crypto_mac.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_mac.c"
+"psa/psa_crypto_slot_management.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_slot_management.c"
+"psa/psa_crypto_storage.o" = "$sdk/util/third_party/mbedtls/library/psa_crypto_storage.c"
+"psa/psa_rng.o" = "$port/src/psa_rng.c"
+"psa/se_sdk_command.o" = "$port/src/se_sdk_command.c"
+"psa/sl_se_manager.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager.c"
+"psa/sl_se_manager_cipher.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_cipher.c"
+"psa/sl_se_manager_key_derivation.o" = "$sdk/platform/security/sl_component/se_manager/src/sl_se_manager_key_derivation.c"
+"psa/sl_se_manager_key_handling.o" = "$out/sdk-overrides/sl_se_manager_key_handling.c"
+"psa/sli_psa_crypto.o" = "$sdk/platform/security/sl_component/sl_mbedtls_support/src/sli_psa_crypto.c"
+"psa/sli_psa_driver_common.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_psa_driver_common.c"
+"psa/sli_psa_driver_init.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_psa_driver_init.c"
+"psa/sli_se_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_aead.c"
+"psa/sli_se_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_cipher.c"
+"psa/sli_se_driver_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_key_derivation.c"
+"psa/sli_se_driver_key_management.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_key_management.c"
+"psa/sli_se_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_driver_mac.c"
+"psa/sli_se_opaque_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_aead.c"
+"psa/sli_se_opaque_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_cipher.c"
+"psa/sli_se_opaque_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_driver_mac.c"
+"psa/sli_se_opaque_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_opaque_key_derivation.c"
+"psa/sli_se_transparent_driver_aead.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_aead.c"
+"psa/sli_se_transparent_driver_cipher.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_cipher.c"
+"psa/sli_se_transparent_driver_mac.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_driver_mac.c"
+"psa/sli_se_transparent_key_derivation.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_transparent_key_derivation.c"
+"psa/sli_se_version_dependencies.o" = "$sdk/platform/security/sl_component/sl_psa_driver/src/sli_se_version_dependencies.c"
+
+[link.direct-board]
+output = "stack.ble.o.platform.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,-u,manekey_mg24_ble_resources_install",
+  "-Wl,-u,manekey_mg24_ble_vectors_install", "-Wl,-u,manekey_mg24_ble_board_start",
+  "-Wl,-u,manekey_mg24_ble_usart_clock_hz", "-Wl,-u,sl_power_manager_init",
+  "-Wl,-u,sl_hfxo_manager_init", "-Wl,-u,sl_hfxo_manager_init_hardware",
+  "-Wl,-u,sl_rail_util_pa_init", "-Wl,-u,GPIO_PinModeSet",
+  "-Wl,-u,sl_rail_util_pa_get_tx_power_config_2p4ghz",
+  "-Wl,-u,sl_power_manager_subscribe_em_transition_event",
+  "-Wl,-u,sli_power_manager_set_high_accuracy_hf_clock_as_used",
+  "-Wl,-u,sli_power_manager_update_em_requirement",
+  "-Wl,-u,sli_power_manager_update_hf_clock_settings_preservation_requirement",
+  "$out/objects/board/em_gpio.o", "$out/objects/board/sl_slist.o",
+  "$out/objects/board/sl_device_init_hfxo_s2.o", "$out/objects/board/sl_power_manager.o",
+  "$out/objects/board/sl_power_manager_hal_s2.o", "$out/objects/board/sl_hfxo_manager.o",
+  "$out/objects/board/sl_hfxo_manager_hal_s2.o", "$out/objects/board/pa_conversions_efr32.o",
+  "$out/objects/board/pa_curves_efr32.o", "$out/objects/board/ble_board_startup.o",
+  "$out/objects/board/ble_clock_tree.o", "$out/objects/board/ble_vectors.o",
+  "$out/objects/board/ble_vector_install.o", "$out/objects/board/ble_resources.o",
+  "$out/objects/board/ble_resource_install.o", "$out/objects/board/ble_ram_entry.o",
+  "$out/objects/board/ble_radio_stop.o", "$out/objects/board/ble_gatt.o",
+  "$out/objects/board/ble_event.o",
+]
+
+[link.direct-stack]
+output = "stack.ble.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,--gc-sections", "-Wl,-u,manekey_mg24_ble_start",
+  "-Wl,-u,manekey_mg24_ble_poll", "-Wl,-u,sl_bt_stack_init",
+  "-Wl,-u,sl_bt_system_start_bluetooth", "-Wl,-u,sl_bt_run", "-Wl,-u,sl_bt_pop_event",
+  "-Wl,-u,sl_bt_advertiser_create_set", "-Wl,-u,sl_bt_legacy_advertiser_start",
+  "-Wl,-u,RAIL_Init", "-Wl,-u,RAIL_BLE_Init", "-Wl,-u,sli_bt_init_controller_features",
+  "-Wl,-u,manekey_mg24_ble_resources_install", "-Wl,-u,manekey_mg24_ble_vectors_install",
+  "-Wl,-u,manekey_mg24_ble_board_start", "-Wl,-u,sl_power_manager_init",
+  "-Wl,-u,sl_hfxo_manager_init", "-Wl,-u,sl_hfxo_manager_init_hardware",
+  "-Wl,-u,sl_rail_util_pa_init", "-Wl,-u,manekey_mg24_ble_usart_clock_hz",
+  "-Wl,-u,manekey_mg24_ble_ram_run", "-Wl,-u,manekey_mg24_gatt_register",
+  "-Wl,-u,manekey_mg24_ui_init", "-Wl,-u,manekey_mg24_ui_pressed",
+  "-Wl,-u,manekey_mg24_ui_millis", "-Wl,-u,manekey_mg24_ui_led", "-Wl,-u,sl_bt_connection_close",
+  "-Wl,-u,sl_bt_sm_configure", "-Wl,-u,sl_bt_sm_increase_security",
+  "-Wl,-u,sl_bt_sm_set_bondable_mode", "-Wl,-u,sl_bt_gattdb_new_session",
+  "-Wl,-u,sl_bt_gattdb_commit", "-Wl,-u,sl_bt_gatt_server_send_notification",
+  "-Wl,-u,sl_bt_gatt_server_send_user_write_response", "-Wl,-u,CORE_EnterAtomic",
+  "-Wl,-u,CORE_ExitAtomic", "-Wl,-u,CORE_EnterCritical", "-Wl,-u,CORE_ExitCritical",
+  "-Wl,-u,CORE_InIrqContext", "-Wl,-u,SystemHFRCODPLLClockGet", "-Wl,-u,SystemHFXOClockGet",
+  "-Wl,-u,SystemSYSCLKGet", "-Wl,-u,CMU_ClockEnable", "-Wl,-u,EMU_DCDCSetPFMXTimeoutMaxCtrl",
+  "-Wl,-u,SYSTEM_ChipRevisionGet", "-Wl,-u,sl_sleeptimer_init",
+  "-Wl,-u,sl_sleeptimer_get_tick_count", "-Wl,-u,sl_sleeptimer_get_tick_count64",
+  "-Wl,-u,sl_sleeptimer_get_timer_frequency", "-Wl,-u,SYSRTC_APP_IRQHandler", "-Wl,-u,sl_malloc",
+  "-Wl,-u,sl_free", "-Wl,-u,_sbrk", "-Wl,-u,mg24_ble_pendsv", "-Wl,-u,sl_bt_priority_handle",
+  "-Wl,-u,EMUDG_IRQHandler", "-Wl,-u,AGC_IRQHandler", "-Wl,-u,BUFC_IRQHandler",
+  "-Wl,-u,FRC_PRI_IRQHandler", "-Wl,-u,FRC_IRQHandler", "-Wl,-u,MODEM_IRQHandler",
+  "-Wl,-u,PROTIMER_IRQHandler", "-Wl,-u,RAC_RSM_IRQHandler", "-Wl,-u,RAC_SEQ_IRQHandler",
+  "-Wl,-u,HOSTMAILBOX_IRQHandler", "-Wl,-u,SYNTH_IRQHandler", "-Wl,-u,SYSRTC_SEQ_IRQHandler",
+  "-Wl,-u,RFECA0_IRQHandler", "-Wl,-u,RFECA1_IRQHandler", "-Wl,-u,mg24_radio_irq_refs",
+  "$out/objects/stack.ble.o.init.o", "$out/objects/stack.ble.o.config.o",
+  "$out/objects/stack.ble.o.runtime.o", "$out/objects/stack.ble.o.connection.o",
+  "$out/objects/stack.ble.o.dynamic_gattdb.o", "$out/objects/stack.ble.o.core.o",
+  "$out/objects/stack.ble.o.system.o", "$out/objects/stack.ble.o.em_cmu.o",
+  "$out/objects/stack.ble.o.em_emu.o", "$out/objects/stack.ble.o.em_system.o",
+  "$out/objects/stack.ble.o.em_prs.o", "$out/objects/stack.ble.o.timer.o",
+  "$out/objects/stack.ble.o.timer_hal.o", "$out/objects/stack.ble.o.sysrtc.o",
+  "$out/objects/stack.ble.o.malloc.o", "$out/objects/stack.ble.o.c_heap.o",
+  "$out/objects/stack.ble.o.irq.o", "$out/objects/stack.ble.o.platform.o", "-Wl,--start-group",
+  "$bluetooth_host", "$bluetooth_controller", "$bgcommon", "$rail", "$libc", "$libgcc",
+  "-Wl,--end-group",
+]
+
+[link.direct-psa]
+output = "psa.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,--gc-sections", "-Wl,--wrap=sli_se_execute_and_wait",
+  "-Wl,-u,sli_se_opaque_import_key", "-Wl,-u,sli_se_opaque_export_key",
+  "-Wl,-u,sli_se_opaque_generate_key", "-Wl,-u,sli_se_opaque_cipher_encrypt",
+  "-Wl,-u,sli_se_opaque_mac_compute", "-Wl,-u,sli_se_opaque_key_agreement",
+  "-Wl,-u,sli_se_opaque_driver_init", "-Wl,-u,sli_se_opaque_driver_deinit",
+  "-Wl,-u,psa_driver_wrapper_get_key_buffer_size", "-Wl,-u,manekey_mg24_plain_sign_candidate",
+  "-Wl,-u,sl_se_ecc_sign", "-Wl,-u,__wrap_sli_se_execute_and_wait", "-Wl,-u,psa_crypto_init",
+  "-Wl,-u,psa_generate_random", "-Wl,-u,psa_import_key", "-Wl,-u,psa_destroy_key",
+  "-Wl,-u,psa_export_key", "-Wl,-u,psa_export_public_key", "-Wl,-u,psa_generate_key",
+  "-Wl,-u,psa_raw_key_agreement", "-Wl,-u,psa_get_key_attributes",
+  "-Wl,-u,psa_reset_key_attributes", "-Wl,-u,psa_set_key_domain_parameters",
+  "-Wl,-u,psa_cipher_encrypt", "-Wl,-u,psa_cipher_decrypt", "-Wl,-u,psa_mac_compute",
+  "-Wl,-u,psa_mac_sign_setup", "-Wl,-u,psa_mac_update", "-Wl,-u,psa_mac_sign_finish",
+  "-Wl,-u,psa_mac_abort", "-Wl,-u,psa_aead_encrypt", "-Wl,-u,psa_aead_decrypt",
+  "-Wl,-u,sli_psa_context_get_size", "-Wl,-u,mbedtls_psa_crypto_free", "-Wl,-u,psa_its_set",
+  "-Wl,-u,psa_its_get", "-Wl,-u,psa_its_get_info", "-Wl,-u,psa_its_remove",
+  "-Wl,-u,manekey_mg24_its_bind", "$out/objects/psa/sli_se_driver_key_management.o",
+  "$out/objects/psa/sli_se_driver_cipher.o", "$out/objects/psa/sli_se_driver_mac.o",
+  "$out/objects/psa/sli_se_driver_aead.o", "$out/objects/psa/sli_se_driver_key_derivation.o",
+  "$out/objects/psa/sli_se_opaque_key_derivation.o",
+  "$out/objects/psa/sli_se_transparent_key_derivation.o",
+  "$out/objects/psa/sli_se_opaque_driver_cipher.o",
+  "$out/objects/psa/sli_se_opaque_driver_mac.o", "$out/objects/psa/sli_se_opaque_driver_aead.o",
+  "$out/objects/psa/sli_se_transparent_driver_cipher.o",
+  "$out/objects/psa/sli_se_transparent_driver_mac.o",
+  "$out/objects/psa/sli_se_transparent_driver_aead.o",
+  "$out/objects/psa/sli_se_version_dependencies.o", "$out/objects/psa/sli_psa_driver_common.o",
+  "$out/objects/psa/sli_psa_driver_init.o", "$out/objects/psa/sl_se_manager.o",
+  "$out/objects/psa/sl_se_manager_cipher.o", "$out/objects/psa/sl_se_manager_key_handling.o",
+  "$out/objects/psa/sl_se_manager_key_derivation.o",
+  "$out/objects/psa/sl_se_manager_signature.o", "$out/objects/psa/em_se.o",
+  "$out/objects/psa/psa_crypto_driver_wrappers_no_static.o",
+  "$out/objects/psa/se_plain_sign_candidate.o", "$out/objects/psa/se_sdk_command.o",
+  "$out/objects/psa/psa_crypto.o", "$out/objects/psa/psa_crypto_slot_management.o",
+  "$out/objects/psa/psa_crypto_storage.o", "$out/objects/psa/platform_util.o",
+  "$out/objects/psa/psa_crypto_client.o", "$out/objects/psa/psa_crypto_cipher.o",
+  "$out/objects/psa/psa_crypto_mac.o", "$out/objects/psa/psa_crypto_ecp.o",
+  "$out/objects/psa/psa_crypto_aead.o", "$out/objects/psa/aes.o", "$out/objects/psa/cipher.o",
+  "$out/objects/psa/cipher_wrap.o", "$out/objects/psa/cmac.o", "$out/objects/psa/ccm.o",
+  "$out/objects/psa/ecdh.o", "$out/objects/psa/ecp.o", "$out/objects/psa/ecp_curves.o",
+  "$out/objects/psa/bignum.o", "$out/objects/psa/bignum_core.o", "$out/objects/psa/bignum_mod.o",
+  "$out/objects/psa/bignum_mod_raw.o", "$out/objects/psa/constant_time.o",
+  "$out/objects/psa/sli_psa_crypto.o", "$out/objects/psa/its_bridge.o",
+  "$out/objects/psa/psa_rng.o",
+]
+
+[link.direct-radio]
+output = "radio.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,--gc-sections", "-Wl,-u,sli_aes_crypt_ctr_radio",
+  "-Wl,-u,sli_aes_crypt_ecb_radio", "-Wl,-u,sli_ccm_auth_decrypt_ble",
+  "-Wl,-u,sli_ccm_encrypt_and_tag_ble", "-Wl,-u,sli_aes_seed_mask",
+  "$out/objects/radio/sli_protocol_crypto_radioaes.o",
+  "$out/objects/radio/sli_radioaes_management.o", "$out/objects/radio/sl_assert.o",
+]
+
+[link.task-runtime]
+output = "rtos/rtos-partial.o"
+tool = "ld"
+args = [
+  "-r", "$out/objects/rtos/tasks.o", "$out/objects/rtos/queue.o", "$out/objects/rtos/list.o",
+  "$out/objects/rtos/event_groups.o", "$out/objects/rtos/stream_buffer.o",
+  "$out/objects/rtos/timers.o", "$out/objects/rtos/croutine.o", "$out/objects/rtos/heap_4.o",
+  "$out/objects/rtos/port.o", "$out/objects/rtos/portasm.o", "$out/objects/rtos/cmsis_os2.o",
+  "$out/objects/rtos/os_systick.o", "$out/objects/rtos/em_core.o",
+  "$out/objects/rtos/system_efr32mg24.o", "$out/objects/rtos/em_cmu.o",
+  "$out/objects/rtos/em_emu.o", "$out/objects/rtos/em_system.o", "$out/objects/rtos/em_prs.o",
+  "$out/objects/rtos/em_ldma.o", "$out/objects/rtos/sl_sleeptimer.o",
+  "$out/objects/rtos/sl_sleeptimer_hal_sysrtc.o", "$out/objects/rtos/peripheral_sysrtc.o",
+  "$out/objects/rtos/sl_malloc.o", "$out/objects/rtos/c_heap.o",
+  "$out/objects/rtos/sl_bt_rtos_adaptation.o", "$out/objects/rtos/sl_bt_stack_init.o",
+  "$out/objects/rtos/sli_bt_advertiser_config.o", "$out/objects/rtos/sli_bt_connection_config.o",
+  "$out/objects/rtos/sli_bt_dynamic_gattdb_config.o", "$out/objects/rtos/composite_rtos.o",
+  "$out/objects/rtos/composite_rtos_ble.o", "$out/objects/rtos/composite_rtos_sender.o",
+  "$out/objects/rtos/composite_rtos_bootstrap.o", "$out/objects/rtos/composite_rtos_schedule.o",
+  "$out/objects/rtos/composite_rtos_launch.o", "$out/objects/rtos/composite_rtos_sdk.o",
+  "$out/objects/rtos/radio_irq_refs.o", "$out/objects/rtos/ble_runtime.o",
+  "$out/objects/rtos/ble_event.o", "$out/objects/rtos/pskey_bridge.o",
+]
+
+[link.task-board]
+output = "board.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,-u,manekey_mg24_ble_resources_install",
+  "-Wl,-u,manekey_mg24_ble_vectors_install", "-Wl,-u,manekey_mg24_setup_clock_start",
+  "-Wl,-u,manekey_mg24_ble_usart_clock_hz", "-Wl,-u,sl_power_manager_init",
+  "-Wl,-u,sl_hfxo_manager_init", "-Wl,-u,sl_hfxo_manager_init_hardware",
+  "-Wl,-u,sl_rail_util_pa_init", "-Wl,-u,GPIO_PinModeSet", "-Wl,-u,manekey_mg24_ui_init",
+  "-Wl,-u,sl_rail_util_pa_get_tx_power_config_2p4ghz", "$out/objects/board/em_gpio.o",
+  "$out/objects/board/sl_slist.o", "$out/objects/board/sl_device_init_hfxo_s2.o",
+  "$out/objects/board/sl_power_manager.o", "$out/objects/board/sl_power_manager_hal_s2.o",
+  "$out/objects/board/sl_hfxo_manager.o", "$out/objects/board/sl_hfxo_manager_hal_s2.o",
+  "$out/objects/board/pa_conversions_efr32.o", "$out/objects/board/pa_curves_efr32.o",
+  "$out/objects/board/ble_board_startup.o", "$out/objects/board/ble_clock_tree.o",
+  "$out/objects/board/ble_vectors.o", "$out/objects/board/ble_vector_install.o",
+  "$out/objects/board/ble_resources.o", "$out/objects/board/ble_resource_install.o",
+  "$out/objects/board/ble_ram_entry.o", "$out/objects/board/ble_radio_stop.o",
+  "$out/objects/board/ble_gatt.o",
+]
+
+[link.setup-board]
+output = "stack.ble.o.platform.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,-u,manekey_mg24_ble_resources_install",
+  "-Wl,-u,manekey_mg24_ble_vectors_install", "-Wl,-u,manekey_mg24_ble_board_start",
+  "-Wl,-u,manekey_mg24_ble_usart_clock_hz", "-Wl,-u,sl_power_manager_init",
+  "-Wl,-u,sl_hfxo_manager_init", "-Wl,-u,sl_hfxo_manager_init_hardware",
+  "-Wl,-u,sl_rail_util_pa_init", "-Wl,-u,GPIO_PinModeSet",
+  "-Wl,-u,sl_rail_util_pa_get_tx_power_config_2p4ghz",
+  "-Wl,-u,sl_power_manager_subscribe_em_transition_event",
+  "-Wl,-u,sli_power_manager_set_high_accuracy_hf_clock_as_used",
+  "-Wl,-u,sli_power_manager_update_em_requirement",
+  "-Wl,-u,sli_power_manager_update_hf_clock_settings_preservation_requirement",
+  "-Wl,-u,manekey_mg24_setup_clock_start", "$out/objects/board/em_gpio.o",
+  "$out/objects/board/sl_slist.o", "$out/objects/board/sl_device_init_hfxo_s2.o",
+  "$out/objects/board/sl_power_manager.o", "$out/objects/board/sl_power_manager_hal_s2.o",
+  "$out/objects/board/sl_hfxo_manager.o", "$out/objects/board/sl_hfxo_manager_hal_s2.o",
+  "$out/objects/board/pa_conversions_efr32.o", "$out/objects/board/pa_curves_efr32.o",
+  "$out/objects/board/ble_board_startup.o", "$out/objects/board/ble_clock_tree.o",
+  "$out/objects/board/ble_vectors.o", "$out/objects/board/ble_vector_install.o",
+  "$out/objects/board/ble_resources.o", "$out/objects/board/ble_resource_install.o",
+  "$out/objects/board/ble_ram_entry.o", "$out/objects/board/ble_radio_stop.o",
+  "$out/objects/board/ble_gatt.o", "$out/objects/board/ble_event.o",
+]
+
+[link.setup-stack]
+output = "stack.ble.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,--gc-sections", "-Wl,-u,manekey_mg24_ble_start",
+  "-Wl,-u,manekey_mg24_ble_poll", "-Wl,-u,sl_bt_stack_init",
+  "-Wl,-u,sl_bt_system_start_bluetooth", "-Wl,-u,sl_bt_run", "-Wl,-u,sl_bt_pop_event",
+  "-Wl,-u,sl_bt_advertiser_create_set", "-Wl,-u,sl_bt_legacy_advertiser_start",
+  "-Wl,-u,RAIL_Init", "-Wl,-u,RAIL_BLE_Init", "-Wl,-u,sli_bt_init_controller_features",
+  "-Wl,-u,manekey_mg24_ble_resources_install", "-Wl,-u,manekey_mg24_ble_vectors_install",
+  "-Wl,-u,manekey_mg24_ble_board_start", "-Wl,-u,sl_power_manager_init",
+  "-Wl,-u,sl_hfxo_manager_init", "-Wl,-u,sl_hfxo_manager_init_hardware",
+  "-Wl,-u,sl_rail_util_pa_init", "-Wl,-u,manekey_mg24_setup_clock_start",
+  "-Wl,-u,manekey_mg24_ble_usart_clock_hz", "-Wl,-u,manekey_mg24_ble_ram_run",
+  "-Wl,-u,manekey_mg24_gatt_register", "-Wl,-u,manekey_mg24_ui_init",
+  "-Wl,-u,manekey_mg24_ui_pressed", "-Wl,-u,manekey_mg24_ui_millis",
+  "-Wl,-u,manekey_mg24_ui_led", "-Wl,-u,sl_bt_connection_close", "-Wl,-u,sl_bt_sm_configure",
+  "-Wl,-u,sl_bt_sm_increase_security", "-Wl,-u,sl_bt_sm_set_bondable_mode",
+  "-Wl,-u,sl_bt_gattdb_new_session", "-Wl,-u,sl_bt_gattdb_commit",
+  "-Wl,-u,sl_bt_gatt_server_send_notification",
+  "-Wl,-u,sl_bt_gatt_server_send_user_write_response", "-Wl,-u,CORE_EnterAtomic",
+  "-Wl,-u,CORE_ExitAtomic", "-Wl,-u,CORE_EnterCritical", "-Wl,-u,CORE_ExitCritical",
+  "-Wl,-u,CORE_InIrqContext", "-Wl,-u,SystemHFRCODPLLClockGet", "-Wl,-u,SystemHFXOClockGet",
+  "-Wl,-u,SystemSYSCLKGet", "-Wl,-u,CMU_ClockEnable", "-Wl,-u,EMU_DCDCSetPFMXTimeoutMaxCtrl",
+  "-Wl,-u,SYSTEM_ChipRevisionGet", "-Wl,-u,sl_sleeptimer_init",
+  "-Wl,-u,sl_sleeptimer_get_tick_count", "-Wl,-u,sl_sleeptimer_get_tick_count64",
+  "-Wl,-u,sl_sleeptimer_get_timer_frequency", "-Wl,-u,SYSRTC_APP_IRQHandler", "-Wl,-u,sl_malloc",
+  "-Wl,-u,sl_free", "-Wl,-u,_sbrk", "-Wl,-u,mg24_ble_pendsv", "-Wl,-u,sl_bt_priority_handle",
+  "-Wl,-u,EMUDG_IRQHandler", "-Wl,-u,AGC_IRQHandler", "-Wl,-u,BUFC_IRQHandler",
+  "-Wl,-u,FRC_PRI_IRQHandler", "-Wl,-u,FRC_IRQHandler", "-Wl,-u,MODEM_IRQHandler",
+  "-Wl,-u,PROTIMER_IRQHandler", "-Wl,-u,RAC_RSM_IRQHandler", "-Wl,-u,RAC_SEQ_IRQHandler",
+  "-Wl,-u,HOSTMAILBOX_IRQHandler", "-Wl,-u,SYNTH_IRQHandler", "-Wl,-u,SYSRTC_SEQ_IRQHandler",
+  "-Wl,-u,RFECA0_IRQHandler", "-Wl,-u,RFECA1_IRQHandler", "-Wl,-u,mg24_radio_irq_refs",
+  "$out/objects/stack.ble.o.init.o", "$out/objects/stack.ble.o.config.o",
+  "$out/objects/stack.ble.o.runtime.o", "$out/objects/stack.ble.o.connection.o",
+  "$out/objects/stack.ble.o.dynamic_gattdb.o", "$out/objects/stack.ble.o.core.o",
+  "$out/objects/stack.ble.o.system.o", "$out/objects/stack.ble.o.em_cmu.o",
+  "$out/objects/stack.ble.o.em_emu.o", "$out/objects/stack.ble.o.em_system.o",
+  "$out/objects/stack.ble.o.em_prs.o", "$out/objects/stack.ble.o.timer.o",
+  "$out/objects/stack.ble.o.timer_hal.o", "$out/objects/stack.ble.o.sysrtc.o",
+  "$out/objects/stack.ble.o.malloc.o", "$out/objects/stack.ble.o.c_heap.o",
+  "$out/objects/stack.ble.o.irq.o", "$out/objects/stack.ble.o.platform.o", "-Wl,--start-group",
+  "$bluetooth_host", "$bluetooth_controller", "$bgcommon", "$rail", "$libc", "$libgcc",
+  "-Wl,--end-group",
+]
+
+[link.setup-psa]
+output = "psa.o"
+tool = "gcc"
+args = [
+  "-nostdlib", "-r", "-Wl,--gc-sections", "-Wl,--wrap=sli_se_execute_and_wait",
+  "-Wl,-u,sli_se_opaque_import_key", "-Wl,-u,sli_se_opaque_export_key",
+  "-Wl,-u,sli_se_opaque_generate_key", "-Wl,-u,sli_se_opaque_cipher_encrypt",
+  "-Wl,-u,sli_se_opaque_mac_compute", "-Wl,-u,sli_se_opaque_key_agreement",
+  "-Wl,-u,sli_se_opaque_driver_init", "-Wl,-u,sli_se_opaque_driver_deinit",
+  "-Wl,-u,psa_driver_wrapper_get_key_buffer_size", "-Wl,-u,__wrap_sli_se_execute_and_wait",
+  "-Wl,-u,psa_crypto_init", "-Wl,-u,psa_generate_random", "-Wl,-u,psa_import_key",
+  "-Wl,-u,psa_destroy_key", "-Wl,-u,psa_export_key", "-Wl,-u,psa_export_public_key",
+  "-Wl,-u,psa_generate_key", "-Wl,-u,psa_raw_key_agreement", "-Wl,-u,psa_get_key_attributes",
+  "-Wl,-u,psa_reset_key_attributes", "-Wl,-u,psa_set_key_domain_parameters",
+  "-Wl,-u,psa_cipher_encrypt", "-Wl,-u,psa_cipher_decrypt", "-Wl,-u,psa_mac_compute",
+  "-Wl,-u,psa_mac_sign_setup", "-Wl,-u,psa_mac_update", "-Wl,-u,psa_mac_sign_finish",
+  "-Wl,-u,psa_mac_abort", "-Wl,-u,psa_aead_encrypt", "-Wl,-u,psa_aead_decrypt",
+  "-Wl,-u,sli_psa_context_get_size", "-Wl,-u,mbedtls_psa_crypto_free", "-Wl,-u,psa_its_set",
+  "-Wl,-u,psa_its_get", "-Wl,-u,psa_its_get_info", "-Wl,-u,psa_its_remove",
+  "-Wl,-u,manekey_mg24_its_bind", "$out/objects/psa/sli_se_driver_key_management.o",
+  "$out/objects/psa/sli_se_driver_cipher.o", "$out/objects/psa/sli_se_driver_mac.o",
+  "$out/objects/psa/sli_se_driver_aead.o", "$out/objects/psa/sli_se_driver_key_derivation.o",
+  "$out/objects/psa/sli_se_opaque_key_derivation.o",
+  "$out/objects/psa/sli_se_transparent_key_derivation.o",
+  "$out/objects/psa/sli_se_opaque_driver_cipher.o",
+  "$out/objects/psa/sli_se_opaque_driver_mac.o", "$out/objects/psa/sli_se_opaque_driver_aead.o",
+  "$out/objects/psa/sli_se_transparent_driver_cipher.o",
+  "$out/objects/psa/sli_se_transparent_driver_mac.o",
+  "$out/objects/psa/sli_se_transparent_driver_aead.o",
+  "$out/objects/psa/sli_se_version_dependencies.o", "$out/objects/psa/sli_psa_driver_common.o",
+  "$out/objects/psa/sli_psa_driver_init.o", "$out/objects/psa/sl_se_manager.o",
+  "$out/objects/psa/sl_se_manager_cipher.o", "$out/objects/psa/sl_se_manager_key_handling.o",
+  "$out/objects/psa/sl_se_manager_key_derivation.o", "$out/objects/psa/em_se.o",
+  "$out/objects/psa/psa_crypto_driver_wrappers_no_static.o", "$out/objects/psa/se_sdk_command.o",
+  "$out/objects/psa/psa_crypto.o", "$out/objects/psa/psa_crypto_slot_management.o",
+  "$out/objects/psa/psa_crypto_storage.o", "$out/objects/psa/platform_util.o",
+  "$out/objects/psa/psa_crypto_client.o", "$out/objects/psa/psa_crypto_cipher.o",
+  "$out/objects/psa/psa_crypto_mac.o", "$out/objects/psa/psa_crypto_ecp.o",
+  "$out/objects/psa/psa_crypto_aead.o", "$out/objects/psa/aes.o", "$out/objects/psa/cipher.o",
+  "$out/objects/psa/cipher_wrap.o", "$out/objects/psa/cmac.o", "$out/objects/psa/ccm.o",
+  "$out/objects/psa/ecdh.o", "$out/objects/psa/ecp.o", "$out/objects/psa/ecp_curves.o",
+  "$out/objects/psa/bignum.o", "$out/objects/psa/bignum_core.o", "$out/objects/psa/bignum_mod.o",
+  "$out/objects/psa/bignum_mod_raw.o", "$out/objects/psa/constant_time.o",
+  "$out/objects/psa/sli_psa_crypto.o", "$out/objects/psa/its_bridge.o",
+  "$out/objects/psa/psa_rng.o",
+]

@@ -1,14 +1,43 @@
+
+
+
 pub mod layout {
+    #[cfg(all(
+        feature = "trustzone-card-layout",
+        feature = "trustzone-composite-layout"
+    ))]
+    compile_error!("card and Composite TrustZone layouts are exclusive");
     pub const FLASH_BASE: u32 = 0x1000_0000;
     pub const SECURE_FLASH_START: u32 = 0x1000_0000;
     pub const SECURE_FLASH_END: u32 = 0x100f_efff;
     pub const NSC_FLASH_START: u32 = 0x100f_f000;
     pub const NSC_FLASH_END: u32 = 0x100f_ffff;
     pub const NONSECURE_FLASH_START: u32 = 0x1010_0000;
-    #[cfg(not(feature = "rp2350-managed-flash-layout"))]
+    #[cfg(all(
+        not(feature = "rp2350-managed-flash-layout"),
+        not(any(
+            feature = "trustzone-card-layout",
+            feature = "trustzone-composite-layout"
+        ))
+    ))]
     pub const NONSECURE_FLASH_END: u32 = 0x103f_afff;
-    #[cfg(feature = "rp2350-managed-flash-layout")]
+    #[cfg(all(
+        feature = "rp2350-managed-flash-layout",
+        not(any(
+            feature = "trustzone-card-layout",
+            feature = "trustzone-composite-layout"
+        ))
+    ))]
     pub const NONSECURE_FLASH_END: u32 = 0x103f_8fff;
+    #[cfg(all(
+        feature = "trustzone-card-layout",
+        not(any()                             )
+    ))]
+    pub const NONSECURE_FLASH_END: u32 = 0x103b_bfff;
+
+
+    #[cfg(feature = "trustzone-composite-layout")]
+    pub const NONSECURE_FLASH_END: u32 = 0x103a_7fff;
     pub const SECURE_MANAGED_KEYS_START: u32 = 0x103f_9000;
     pub const SECURE_BLE_BOND_START: u32 = 0x103f_b000;
     pub const SECURE_STORAGE_START: u32 = 0x103f_c000;
@@ -17,8 +46,34 @@ pub mod layout {
     pub const SECURE_STORAGE_OFFSET: usize = (SECURE_STORAGE_START - FLASH_BASE) as usize;
 
     pub const SECURE_RAM_START: u32 = 0x2000_0000;
+    #[cfg(not(any(
+        feature = "trustzone-card-layout",
+        feature = "trustzone-composite-layout"
+    )))]
     pub const SECURE_RAM_END: u32 = 0x2003_ffff;
+    #[cfg(feature = "trustzone-card-layout")]
+    pub const SECURE_RAM_END: u32 = 0x2007_7fff;
+    #[cfg(all(
+        feature = "trustzone-composite-layout",
+        not(feature = "trustzone-composite-ble-layout")
+    ))]
+    pub const SECURE_RAM_END: u32 = 0x2006_ffff;
+    #[cfg(feature = "trustzone-composite-ble-layout")]
+    pub const SECURE_RAM_END: u32 = 0x2005_ffff;
+    #[cfg(not(any(
+        feature = "trustzone-card-layout",
+        feature = "trustzone-composite-layout"
+    )))]
     pub const NONSECURE_RAM_START: u32 = 0x2004_0000;
+    #[cfg(feature = "trustzone-card-layout")]
+    pub const NONSECURE_RAM_START: u32 = 0x2007_8000;
+    #[cfg(all(
+        feature = "trustzone-composite-layout",
+        not(feature = "trustzone-composite-ble-layout")
+    ))]
+    pub const NONSECURE_RAM_START: u32 = 0x2007_0000;
+    #[cfg(feature = "trustzone-composite-ble-layout")]
+    pub const NONSECURE_RAM_START: u32 = 0x2006_0000;
     pub const NONSECURE_RAM_END: u32 = 0x2008_1fff;
     pub const PRESENCE_UI_HINT_ADDRESS: u32 = NONSECURE_RAM_END - 3;
     pub const NONSECURE_MARKER_ADDRESS: u32 = 0x2008_1ff0;
@@ -27,6 +82,9 @@ pub mod layout {
     pub const GATEWAY_MARKER_VALUE: u32 = 0x5347_5f4f;
     pub const SECURE_GATEWAY_ADDRESS: u32 = NSC_FLASH_START + 1;
     pub const BLE_BOND_GATEWAY_ADDRESS: u32 = NSC_FLASH_START + 0x21;
+
+    pub const COMPOSITE_BLE_BOND_GATEWAY_ADDRESS: u32 = NSC_FLASH_START + 0x61;
+
 
     pub const fn is_sau_region(base: u32, limit: u32) -> bool {
         base <= limit && base & 0x1f == 0 && limit & 0x1f == 0x1f
@@ -39,7 +97,11 @@ pub mod layout {
     const _: () = assert!(NSC_FLASH_END + 1 == NONSECURE_FLASH_START);
     const _: () = assert!(
         NONSECURE_FLASH_END + 1
-            == if cfg!(feature = "rp2350-managed-flash-layout") {
+            == if cfg!(feature = "trustzone-composite-layout") {
+                0x103a_8000
+            } else if cfg!(feature = "trustzone-card-layout") {
+                0x103b_c000
+            } else if cfg!(feature = "rp2350-managed-flash-layout") {
                 SECURE_MANAGED_KEYS_START
             } else {
                 SECURE_BLE_BOND_START
@@ -66,6 +128,11 @@ pub const NONSECURE_SHARED_MEMORY: trusted_boundary::SharedMemoryRegion =
         start: layout::NONSECURE_RAM_START,
         end: layout::NONSECURE_RAM_END + 1,
     };
+
+
+
+
+
 
 pub mod policy {
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,6 +205,23 @@ pub mod policy {
         DmaMpuRequired,
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub struct SecurityPolicyEntry {
         pub asset: Asset,
@@ -145,6 +229,8 @@ pub mod policy {
         pub user_access: Access,
         pub pmp_rule: PmpRule,
         pub accessctrl_rule: AccessCtrlRule,
+
+
     }
 
     impl SecurityPolicyEntry {
@@ -164,6 +250,8 @@ pub mod policy {
             user_access: Access::READ_EXECUTE,
             pmp_rule: PmpRule::Allow(Access::READ_EXECUTE),
             accessctrl_rule: AccessCtrlRule::NotApplicable,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::UserStack,
@@ -171,6 +259,8 @@ pub mod policy {
             user_access: Access::READ_WRITE,
             pmp_rule: PmpRule::Allow(Access::READ_WRITE),
             accessctrl_rule: AccessCtrlRule::NotApplicable,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::UserAsyncState,
@@ -178,6 +268,8 @@ pub mod policy {
             user_access: Access::READ_WRITE,
             pmp_rule: PmpRule::Allow(Access::READ_WRITE),
             accessctrl_rule: AccessCtrlRule::NotApplicable,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::SharedCallBuffer,
@@ -185,6 +277,8 @@ pub mod policy {
             user_access: Access::READ_WRITE,
             pmp_rule: PmpRule::Allow(Access::READ_WRITE),
             accessctrl_rule: AccessCtrlRule::NotApplicable,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::MachineText,
@@ -192,6 +286,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::DenyByDefault,
             accessctrl_rule: AccessCtrlRule::NotApplicable,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::MachineData,
@@ -199,6 +295,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::DenyByDefault,
             accessctrl_rule: AccessCtrlRule::NotApplicable,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::MachineTrapStack,
@@ -206,6 +304,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::DenyByDefault,
             accessctrl_rule: AccessCtrlRule::NotApplicable,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::Trng,
@@ -213,6 +313,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::DenyByDefault,
             accessctrl_rule: AccessCtrlRule::TrustedOnly,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::QmiFlashControl,
@@ -220,6 +322,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::DenyByDefault,
             accessctrl_rule: AccessCtrlRule::TrustedOnly,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::XipCtrl,
@@ -227,6 +331,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::DenyByDefault,
             accessctrl_rule: AccessCtrlRule::TrustedOnly,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::UsbController,
@@ -234,6 +340,8 @@ pub mod policy {
             user_access: Access::READ_WRITE,
             pmp_rule: PmpRule::Allow(Access::READ_WRITE),
             accessctrl_rule: AccessCtrlRule::UserAllowedLater,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::Timer,
@@ -241,6 +349,8 @@ pub mod policy {
             user_access: Access::READ_WRITE,
             pmp_rule: PmpRule::Allow(Access::READ_WRITE),
             accessctrl_rule: AccessCtrlRule::UserAllowedLater,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::BootRomFlashRoutines,
@@ -248,6 +358,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::DenyByDefault,
             accessctrl_rule: AccessCtrlRule::TrustedOnly,
+
+
         },
         SecurityPolicyEntry {
             asset: Asset::Dma,
@@ -255,6 +367,8 @@ pub mod policy {
             user_access: Access::NONE,
             pmp_rule: PmpRule::NotCpuVisible,
             accessctrl_rule: AccessCtrlRule::DmaMpuRequired,
+
+
         },
     ];
 
@@ -271,13 +385,18 @@ pub mod policy {
     }
 }
 
-/// Validates descriptor arithmetic against the default RP2350 window, not hardware attribution.
+
+
 pub const fn validate_trusted_call(
     descriptor_ptr: u32,
     descriptor: TrustedCallDescriptor,
 ) -> Result<ValidatedTrustedCall, TrustedCallError> {
     trusted_boundary::validate_trusted_call(NONSECURE_SHARED_MEMORY, descriptor_ptr, descriptor)
 }
+
+
+
+
 
 pub const fn trusted_call_error_status(error: TrustedCallError) -> u32 {
     match error {
@@ -289,6 +408,10 @@ pub const fn trusted_call_error_status(error: TrustedCallError) -> u32 {
         }
     }
 }
+
+
+
+
 
 pub const fn descriptor_pointer_is_in_shared(
     shared_memory: trusted_boundary::SharedMemoryRegion,
@@ -303,13 +426,226 @@ pub const fn descriptor_pointer_is_in_shared(
         }
 }
 
-/// # Safety
-/// Supply a mapped stable shared window with valid volatile descriptor/payload access.
-/// Exclude backend reentry, DMA/other concurrent mutation and invalid aliases throughout dispatch.
+
+
+
+
+
+
+
+
+
+
+
 pub unsafe fn dispatch_trusted_call_from_shared<T: crate::ctaphid::trusted::TrustedBackend>(
     shared_memory: trusted_boundary::SharedMemoryRegion,
     descriptor_ptr: u32,
     trusted: &mut T,
+) -> u32 {
+    unsafe {
+        dispatch_trusted_call_from_shared_with_admission(
+            shared_memory,
+            descriptor_ptr,
+            trusted,
+            |_| true,
+        )
+    }
+}
+
+
+#[derive(Clone, Copy)]
+pub enum SharedCallKind {
+    Trusted,
+    Apdu,
+
+    ApduBounded {
+        request_limit: u32,
+        response_capacity: u32,
+    },
+}
+
+
+
+
+
+
+#[inline(never)]
+pub unsafe fn reject_shared_busy(
+    shared: trusted_boundary::SharedMemoryRegion,
+    descriptor_ptr: u32,
+    kind: SharedCallKind,
+) -> u32 {
+    if !descriptor_pointer_is_in_shared(shared, descriptor_ptr) {
+        return trusted_status::INVALID_DESCRIPTOR;
+    }
+    let descriptor =
+        unsafe { core::ptr::read_volatile(descriptor_ptr as *const TrustedCallDescriptor) };
+    let validated = match kind {
+        SharedCallKind::Trusted => {
+            trusted_boundary::validate_trusted_call(shared, descriptor_ptr, descriptor)
+        }
+        SharedCallKind::Apdu => {
+            trusted_boundary::validate_apdu_call(shared, descriptor_ptr, descriptor)
+        }
+        SharedCallKind::ApduBounded {
+            request_limit,
+            response_capacity,
+        } => trusted_boundary::validate_apdu_call_bounded(
+            shared,
+            descriptor_ptr,
+            descriptor,
+            request_limit,
+            response_capacity,
+        ),
+    };
+    if let Err(error) = validated {
+        return trusted_call_error_status(error);
+    }
+    let output = descriptor_ptr as *mut TrustedCallDescriptor;
+    unsafe {
+        core::ptr::addr_of_mut!((*output).response_len).write_volatile(0);
+        core::ptr::addr_of_mut!((*output).status).write_volatile(trusted_status::BUSY);
+    }
+    trusted_status::BUSY
+}
+
+
+
+
+
+
+
+
+pub unsafe fn dispatch_trusted_call_from_shared_with_admission<
+    T: crate::ctaphid::trusted::TrustedBackend,
+>(
+    shared_memory: trusted_boundary::SharedMemoryRegion,
+    descriptor_ptr: u32,
+    trusted: &mut T,
+    admit: impl FnOnce(u32) -> bool,
+) -> u32 {
+    unsafe {
+        dispatch_trusted_call_from_shared_with_admission_mode(
+            shared_memory,
+            descriptor_ptr,
+            trusted,
+            admit,
+            false,
+        )
+    }
+}
+
+
+pub unsafe fn dispatch_trusted_call_from_shared_with_admission_mode<
+    T: crate::ctaphid::trusted::TrustedBackend,
+>(
+    shared_memory: trusted_boundary::SharedMemoryRegion,
+    descriptor_ptr: u32,
+    trusted: &mut T,
+    admit: impl FnOnce(u32) -> bool,
+    asynchronous: bool,
+) -> u32 {
+    unsafe {
+        dispatch_shared_with_limits::<T, { TRUSTED_REQUEST_MAX as usize }>(
+            shared_memory,
+            descriptor_ptr,
+            trusted,
+            u32::MAX,
+            admit,
+            asynchronous,
+        )
+    }
+}
+
+
+
+
+
+
+#[cfg(feature = "ctaphid-small-message-buffers")]
+pub unsafe fn dispatch_compact_fido_call_from_shared<T: crate::ctaphid::trusted::TrustedBackend>(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    trusted: &mut T,
+    admit: impl FnOnce(u32) -> bool,
+) -> u32 {
+    let mut scratch = [0; crate::ctaphid::trusted::TRUSTED_REQUEST_MAX];
+    unsafe {
+        dispatch_compact_fido_call_using(
+            shared_memory,
+            descriptor_ptr,
+            trusted,
+            admit,
+            &mut scratch,
+        )
+    }
+}
+
+
+
+
+
+#[cfg(feature = "ctaphid-small-message-buffers")]
+pub unsafe fn dispatch_compact_fido_call_using<T: crate::ctaphid::trusted::TrustedBackend>(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    trusted: &mut T,
+    admit: impl FnOnce(u32) -> bool,
+    scratch: &mut [u8; crate::ctaphid::trusted::TRUSTED_REQUEST_MAX],
+) -> u32 {
+    unsafe {
+        dispatch_shared_using(
+            shared_memory,
+            descriptor_ptr,
+            trusted,
+            crate::ctaphid::trusted::TRUSTED_RESPONSE_MAX as u32,
+            |operation| {
+                matches!(
+                    operation,
+                    trusted_operation::SUBMIT_CBOR
+                        | trusted_operation::POLL
+                        | trusted_operation::CANCEL
+                ) && admit(operation)
+            },
+            false,
+            scratch,
+        )
+    }
+}
+
+unsafe fn dispatch_shared_with_limits<
+    T: crate::ctaphid::trusted::TrustedBackend,
+    const REQUEST: usize,
+>(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    trusted: &mut T,
+    response_limit: u32,
+    admit: impl FnOnce(u32) -> bool,
+    asynchronous: bool,
+) -> u32 {
+    let mut scratch = [0; REQUEST];
+    unsafe {
+        dispatch_shared_using(
+            shared_memory,
+            descriptor_ptr,
+            trusted,
+            response_limit,
+            admit,
+            asynchronous,
+            &mut scratch,
+        )
+    }
+}
+
+unsafe fn dispatch_shared_using<T: crate::ctaphid::trusted::TrustedBackend>(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    trusted: &mut T,
+    response_limit: u32,
+    admit: impl FnOnce(u32) -> bool,
+    asynchronous: bool,
+    scratch: &mut [u8],
 ) -> u32 {
     if !descriptor_pointer_is_in_shared(shared_memory, descriptor_ptr) {
         return trusted_status::INVALID_DESCRIPTOR;
@@ -321,19 +657,84 @@ pub unsafe fn dispatch_trusted_call_from_shared<T: crate::ctaphid::trusted::Trus
             Ok(validated) => validated,
             Err(error) => return trusted_call_error_status(error),
         };
-    unsafe { dispatch_validated_trusted_call(descriptor_ptr, validated.descriptor, trusted) }
+    let descriptor = validated.descriptor;
+    let status = if descriptor.request_len as usize > scratch.len() {
+        trusted_status::INVALID_REQUEST
+    } else if descriptor.response_capacity > response_limit {
+        trusted_status::INVALID_RESPONSE
+    } else if !admit(descriptor.status) {
+        trusted_status::BUSY
+    } else {
+        return unsafe {
+            dispatch_validated_trusted_call_using(
+                descriptor_ptr,
+                descriptor,
+                trusted,
+                asynchronous,
+                scratch,
+            )
+        };
+    };
+    let output = descriptor_ptr as *mut TrustedCallDescriptor;
+    unsafe {
+        core::ptr::addr_of_mut!((*output).response_len).write_volatile(0);
+        core::ptr::addr_of_mut!((*output).status).write_volatile(status);
+    }
+    status
 }
 
-/// # Safety
-/// Validate operation, lengths, alignment, bounds and nonoverlap equivalent to validate_trusted_call first.
-/// Provide valid stable volatile access and exclusive backend ownership throughout dispatch.
+
+
+
+
+
+
+
 pub unsafe fn dispatch_validated_trusted_call<T: crate::ctaphid::trusted::TrustedBackend>(
     descriptor_ptr: u32,
     descriptor: TrustedCallDescriptor,
     trusted: &mut T,
 ) -> u32 {
+    unsafe {
+        dispatch_validated_trusted_call_mode::<T, { TRUSTED_REQUEST_MAX as usize }>(
+            descriptor_ptr,
+            descriptor,
+            trusted,
+            false,
+        )
+    }
+}
+
+unsafe fn dispatch_validated_trusted_call_mode<
+    T: crate::ctaphid::trusted::TrustedBackend,
+    const REQUEST: usize,
+>(
+    descriptor_ptr: u32,
+    descriptor: TrustedCallDescriptor,
+    trusted: &mut T,
+    asynchronous: bool,
+) -> u32 {
+    let mut scratch = [0; REQUEST];
+    unsafe {
+        dispatch_validated_trusted_call_using(
+            descriptor_ptr,
+            descriptor,
+            trusted,
+            asynchronous,
+            &mut scratch,
+        )
+    }
+}
+
+unsafe fn dispatch_validated_trusted_call_using<T: crate::ctaphid::trusted::TrustedBackend>(
+    descriptor_ptr: u32,
+    descriptor: TrustedCallDescriptor,
+    trusted: &mut T,
+    asynchronous: bool,
+    request: &mut [u8],
+) -> u32 {
+    use zeroize::Zeroize;
     let descriptor_out = descriptor_ptr as *mut TrustedCallDescriptor;
-    let mut request = [0u8; TRUSTED_REQUEST_MAX as usize];
     for (index, byte) in request[..descriptor.request_len as usize]
         .iter_mut()
         .enumerate()
@@ -341,21 +742,27 @@ pub unsafe fn dispatch_validated_trusted_call<T: crate::ctaphid::trusted::Truste
         *byte =
             unsafe { core::ptr::read_volatile((descriptor.request_ptr as *const u8).add(index)) };
     }
-    let mut response = [0u8; TRUSTED_RESPONSE_MAX as usize];
-    let result = crate::boundary::gateway::dispatch(
+
+
+    let result = crate::boundary::gateway::dispatch_with_output_mode(
         trusted,
         descriptor.status,
         &request[..descriptor.request_len as usize],
-        &mut response[..descriptor.response_capacity as usize],
+        descriptor.response_capacity as usize,
+        |data| {
+            for (index, byte) in data.iter().enumerate() {
+                unsafe {
+                    core::ptr::write_volatile(
+                        (descriptor.response_ptr as *mut u8).add(index),
+                        *byte,
+                    );
+                }
+            }
+        },
+        asynchronous,
     );
-    request[..descriptor.request_len as usize].fill(0);
+    request[..descriptor.request_len as usize].zeroize();
 
-    for (index, byte) in response[..result.response_len as usize].iter().enumerate() {
-        unsafe {
-            core::ptr::write_volatile((descriptor.response_ptr as *mut u8).add(index), *byte);
-        }
-    }
-    response[..result.response_len as usize].fill(0);
     unsafe {
         core::ptr::addr_of_mut!((*descriptor_out).response_len).write_volatile(result.response_len);
         core::ptr::addr_of_mut!((*descriptor_out).status).write_volatile(result.status);
@@ -363,12 +770,14 @@ pub unsafe fn dispatch_validated_trusted_call<T: crate::ctaphid::trusted::Truste
     result.status
 }
 
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-/// Address/alignment validation only; caller authenticates the image and configures attribution.
+
 pub struct NonsecureVector {
     pub main_stack_pointer: u32,
     pub reset_handler: u32,
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NonsecureVectorError {
@@ -378,9 +787,13 @@ pub enum NonsecureVectorError {
     ResetOutOfRange,
 }
 
+
+
+
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-/// RP2350 register encoding; bits() always includes DEBUG and CORE0 access.
-/// This does not configure hardware or establish debug/physical access protection.
+
+
 pub struct Rp2350AccessPermissions {
     pub secure_privileged: bool,
     pub nonsecure_privileged: bool,
@@ -390,6 +803,19 @@ pub struct Rp2350AccessPermissions {
 }
 
 impl Rp2350AccessPermissions {
+
+    pub const fn polling_cyw43(core1: bool) -> (Self, Self) {
+        (
+            Self {
+                core1,
+                ..Self::SECURE_AND_NONSECURE
+            },
+            Self {
+                core1,
+                ..Self::SECURE_AND_NONSECURE_UNPRIVILEGED
+            },
+        )
+    }
     const DEBUG: u32 = 1 << 7;
     const DMA: u32 = 1 << 6;
     const CORE1: u32 = 1 << 5;
@@ -406,6 +832,7 @@ impl Rp2350AccessPermissions {
         dma: false,
     };
 
+
     pub const SECURE_AND_NONSECURE: Self = Self {
         secure_privileged: true,
         nonsecure_privileged: true,
@@ -413,6 +840,7 @@ impl Rp2350AccessPermissions {
         core1: false,
         dma: false,
     };
+
 
     pub const SECURE_AND_NONSECURE_UNPRIVILEGED: Self = Self {
         secure_privileged: true,
@@ -422,6 +850,7 @@ impl Rp2350AccessPermissions {
         dma: false,
     };
 
+
     pub const SECURE_AND_NONSECURE_DMA: Self = Self {
         secure_privileged: true,
         nonsecure_privileged: true,
@@ -430,6 +859,7 @@ impl Rp2350AccessPermissions {
         dma: true,
     };
 
+
     pub const SECURE_AND_NONSECURE_CORE0_CORE1: Self = Self {
         secure_privileged: true,
         nonsecure_privileged: true,
@@ -437,6 +867,9 @@ impl Rp2350AccessPermissions {
         core1: true,
         dma: false,
     };
+
+
+
 
     pub const SECURE_AND_NONSECURE_CORE0_CORE1_DMA: Self = Self {
         secure_privileged: true,
@@ -470,6 +903,7 @@ impl Rp2350AccessPermissions {
 }
 
 impl NonsecureVector {
+
     pub const fn validate(self) -> Result<Self, NonsecureVectorError> {
         self.validate_in(
             layout::NONSECURE_RAM_START,
@@ -478,6 +912,7 @@ impl NonsecureVector {
             layout::NONSECURE_FLASH_END + 1,
         )
     }
+
 
     pub const fn validate_in(
         self,
@@ -504,6 +939,10 @@ impl NonsecureVector {
         }
         Ok(self)
     }
+
+
+
+
 
     pub const fn bxns_address(self) -> u32 {
         self.reset_handler & !1

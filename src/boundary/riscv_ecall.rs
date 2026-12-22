@@ -1,9 +1,11 @@
 
 
+#[cfg(feature = "riscv-ecall-small-buffers")]
+use crate::ctaphid::trusted::{TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX};
 use crate::ctaphid::trusted::{TrustedBackend, TrustedResult};
-use trusted_boundary::{
-    TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX, TrustedCallDescriptor, operation, status,
-};
+#[cfg(not(feature = "riscv-ecall-small-buffers"))]
+use trusted_boundary::{TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX};
+use trusted_boundary::{TrustedCallDescriptor, operation, status};
 
 core::arch::global_asm!(
     r#"
@@ -21,6 +23,94 @@ manekey_riscv_pmp_trusted_ecall:
 
 unsafe extern "C" {
     fn manekey_riscv_pmp_trusted_ecall(ecall_id: u32, descriptor_ptr: u32) -> u32;
+}
+
+
+
+pub struct RiscvPmpApduGate;
+
+
+pub type RiscvPmpApduGateway<'a> =
+    crate::boundary::shared_apdu_gateway::ArmApduGateway<'a, RiscvPmpApduGate>;
+pub use crate::boundary::shared_apdu_gateway::ArmApduWorkspace as RiscvPmpApduWorkspace;
+
+// The two call workspaces alone must fit the existing 16 KiB large-message
+// PMP window. The port must additionally account for its USB objects, alignment
+// and linker-selected region before enabling both gateways.
+const _: () = assert!(
+    core::mem::size_of::<RiscvPmpEcallBackend>() + core::mem::size_of::<RiscvPmpApduWorkspace>()
+        <= 16 * 1024
+);
+
+impl crate::boundary::local_trusted_call::TrustedCallGate for RiscvPmpApduGate {
+    fn invoke(&mut self, descriptor_ptr: u32) -> u32 {
+        // The gateway's unsafe constructor requires an authorized shared workspace.
+        unsafe {
+            manekey_riscv_pmp_trusted_ecall(
+                crate::boundary::riscv_pmp::APDU_CALL_ECALL_ID,
+                descriptor_ptr,
+            )
+        }
+    }
+}
+
+
+#[repr(C)]
+pub struct RiscvPmpManagementWorkspace {
+    descriptor: TrustedCallDescriptor,
+    request: [u8; 259],
+    response: [u8; 2],
+}
+impl RiscvPmpManagementWorkspace {
+    pub const fn new() -> Self {
+        Self {
+            descriptor: TrustedCallDescriptor {
+                request_ptr: 0,
+                request_len: 0,
+                response_ptr: 0,
+                response_capacity: 0,
+                response_len: 0,
+                status: 0,
+            },
+            request: [0; 259],
+            response: [0; 2],
+        }
+    }
+
+
+    pub fn exchange(&mut self, input: &[u8]) -> Option<[u8; 2]> {
+        use zeroize::Zeroize;
+        if input.is_empty() || input.len() > self.request.len() {
+            return None;
+        }
+        self.request[..input.len()].copy_from_slice(input);
+        self.response.zeroize();
+        self.descriptor = TrustedCallDescriptor {
+            request_ptr: self.request.as_ptr() as u32,
+            request_len: input.len() as u32,
+            response_ptr: self.response.as_mut_ptr() as u32,
+            response_capacity: 2,
+            response_len: 0,
+            status: operation::COMPOSITE_MANAGEMENT,
+        };
+        let result = unsafe {
+            manekey_riscv_pmp_trusted_ecall(
+                crate::boundary::riscv_pmp::MANAGEMENT_CALL_ECALL_ID,
+                core::ptr::addr_of_mut!(self.descriptor) as u32,
+            )
+        };
+        self.request.zeroize();
+        let reply = if result == status::OK
+            && self.descriptor.status == status::OK
+            && self.descriptor.response_len == 2
+        {
+            Some(self.response)
+        } else {
+            None
+        };
+        self.response.zeroize();
+        reply
+    }
 }
 
 
@@ -71,45 +161,20 @@ impl RiscvPmpEcallBackend {
     }
 
     fn invoke(&mut self, operation_code: u32, request: &[u8]) -> u32 {
-        if request.len() > self.request.len() {
-            return status::INVALID_REQUEST;
-        }
-        self.request[..request.len()].copy_from_slice(request);
-        self.descriptor = TrustedCallDescriptor {
-            request_ptr: if request.is_empty() {
-                0
-            } else {
-                self.request.as_ptr() as u32
-            },
-            request_len: request.len() as u32,
-            response_ptr: self.response.as_mut_ptr() as u32,
-            response_capacity: self.response.len() as u32,
-            response_len: 0,
-            status: operation_code,
-        };
-        let descriptor_ptr = core::ptr::addr_of_mut!(self.descriptor) as u32;
-        // The U-mode trap-return landing path requires the 32-bit ecall/ret wrapper.
-        let returned_status =
-            unsafe { manekey_riscv_pmp_trusted_ecall(self.ecall_id, descriptor_ptr) };
-        self.request[..request.len()].fill(0);
-        self.response_len = usize::try_from(self.descriptor.response_len)
-            .ok()
-            .filter(|len| *len <= self.response.len())
-            .unwrap_or(0);
-        if returned_status == self.descriptor.status {
-            returned_status
-        } else {
-            status::INVALID_DESCRIPTOR
-        }
+        super::synchronous_call::invoke(
+            operation_code,
+            request,
+            &mut self.request,
+            &mut self.response,
+            &mut self.descriptor,
+            &mut self.response_len,
+            // The trap-return landing path requires the 32-bit ecall/ret wrapper.
+            |pointer| unsafe { manekey_riscv_pmp_trusted_ecall(self.ecall_id, pointer) },
+        )
     }
 
     fn result(&self, call_status: u32) -> TrustedResult<'_> {
-        match call_status {
-            status::OK => TrustedResult::Response(&self.response[..self.response_len]),
-            status::USER_PRESENCE_PENDING => TrustedResult::UserPresencePending,
-            status::BUSY => TrustedResult::Busy,
-            _ => TrustedResult::InvalidRequest,
-        }
+        super::synchronous_call::result(call_status, &self.response, self.response_len)
     }
 }
 

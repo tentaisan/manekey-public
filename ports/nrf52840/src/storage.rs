@@ -66,6 +66,8 @@ const _: () = {
     assert!(0xE5000 + NRF_FLASH_PAGE_SIZE * 2 <= 0xF4000);
 };
 
+
+
 #[cfg(feature = "nrf-flash-managed-keys")]
 pub enum NrfManagedKeyStorage {
     Direct,
@@ -135,6 +137,37 @@ impl StorageBackend for NrfManagedKeyStorage {
     }
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(feature = "nrf-flash-storage")]
 fn nrf_flash_page_addr(region: FixedPageRegion, page: usize) -> Result<usize, StorageError> {
     region
@@ -150,11 +183,16 @@ fn read_nrf_flash_page(
 ) -> Result<(), StorageError> {
     let addr = nrf_flash_page_addr(region, page)?;
 
+
     unsafe {
         core::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), buf.len());
     }
     Ok(())
 }
+
+
+
+
 
 #[cfg(feature = "nrf-flash-storage")]
 trait NrfJournalPageBackend {
@@ -272,6 +310,7 @@ fn nvmc_program_words(
         let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         let ptr = (addr + index * 4) as *mut u32;
 
+
         unsafe {
             ptr.write_volatile(word);
         }
@@ -365,8 +404,7 @@ pub struct NrfSoftdeviceFlashStorage {
 }
 
 #[cfg(feature = "nrf-flash-storage")]
-static SHARED_FLASH_BUSY: core::sync::atomic::AtomicBool =
-    core::sync::atomic::AtomicBool::new(false);
+static SHARED_FLASH_BUSY: crate::flash_lease::FlashLease = crate::flash_lease::FlashLease::new();
 #[cfg(feature = "nrf-flash-storage")]
 static mut SHARED_FLASH_WORDS: [u32; NRF_FLASH_PAGE_SIZE / 4] = [0; NRF_FLASH_PAGE_SIZE / 4];
 
@@ -377,6 +415,9 @@ impl NrfSoftdeviceFlashStorage {
     }
 
     fn wait_flash_event() -> Result<(), StorageError> {
+
+
+
         for _ in 0..NRF_FLASH_EVENT_WAIT_LIMIT {
             let mut event = 0u32;
             let ret = unsafe { raw::sd_evt_get(&mut event) };
@@ -397,21 +438,22 @@ impl NrfSoftdeviceFlashStorage {
     }
 
     fn erase_page(&mut self, addr: usize) -> Result<(), StorageError> {
-        if SHARED_FLASH_BUSY.load(core::sync::atomic::Ordering::Acquire) {
-            return Err(StorageError::WriteFailed);
-        }
         if addr % NRF_FLASH_PAGE_SIZE != 0 || !self.region.contains_range(addr, NRF_FLASH_PAGE_SIZE)
         {
+            return Err(StorageError::WriteFailed);
+        }
+        if !SHARED_FLASH_BUSY.try_acquire() {
             return Err(StorageError::WriteFailed);
         }
         let page_number = (addr / NRF_FLASH_PAGE_SIZE) as u32;
         let ret = unsafe { raw::sd_flash_page_erase(page_number) };
         if ret != raw::NRF_SUCCESS {
+            SHARED_FLASH_BUSY.release();
             return Err(StorageError::WriteFailed);
         }
         let result = Self::wait_flash_event();
-        if result.is_err() {
-            SHARED_FLASH_BUSY.store(true, core::sync::atomic::Ordering::Release);
+        if result.is_ok() {
+            SHARED_FLASH_BUSY.release();
         }
         result
     }
@@ -426,13 +468,10 @@ impl NrfSoftdeviceFlashStorage {
         }
 
         let scratch = {
-            use core::sync::atomic::Ordering;
-            if SHARED_FLASH_BUSY
-                .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-                .is_err()
-            {
+            if !SHARED_FLASH_BUSY.try_acquire() {
                 return Err(StorageError::WriteFailed);
             }
+
 
             unsafe { &mut *core::ptr::addr_of_mut!(SHARED_FLASH_WORDS) }
         };
@@ -449,16 +488,150 @@ impl NrfSoftdeviceFlashStorage {
         if ret != raw::NRF_SUCCESS {
             {
                 scratch.fill(0);
-                SHARED_FLASH_BUSY.store(false, core::sync::atomic::Ordering::Release);
+                SHARED_FLASH_BUSY.release();
             }
             return Err(StorageError::WriteFailed);
         }
         let result = Self::wait_flash_event();
         if result.is_ok() {
             scratch.fill(0);
-            SHARED_FLASH_BUSY.store(false, core::sync::atomic::Ordering::Release);
+            SHARED_FLASH_BUSY.release();
         }
         result
+    }
+}
+
+
+
+#[cfg(feature = "nrf-object-media-experimental")]
+pub mod object_media {
+    use super::{FixedPageRegion, NRF_FLASH_PAGE_SIZE, NrfSoftdeviceFlashStorage};
+    use manekey::application::ObjectError;
+    use manekey_platform_support::object_media::Flash;
+
+    use crate::object_region::{END, START};
+
+    pub const MPU_REGION_BASE: u32 = crate::object_region::MPU_BASE as u32;
+    pub const MPU_REGION_LOG2: u32 = crate::object_region::MPU_LOG2;
+
+
+    pub fn candidate_layouts() -> (
+        manekey_platform_support::object_media::Layout,
+        manekey_platform_support::object_media::Layout,
+    ) {
+        use crate::object_region::{OPENPGP_BANKS, OPENPGP_ROOT, PIV_BANKS, PIV_ROOT};
+        use manekey_platform_support::object_media::profiles::{OPENPGP, PIV};
+        (
+            PIV.layout(
+                FixedPageRegion::new(PIV_ROOT, NRF_FLASH_PAGE_SIZE, 2),
+                FixedPageRegion::new(PIV_BANKS, NRF_FLASH_PAGE_SIZE, 2),
+            ),
+            OPENPGP.layout(
+                FixedPageRegion::new(OPENPGP_ROOT, NRF_FLASH_PAGE_SIZE, 2),
+                FixedPageRegion::new(OPENPGP_BANKS, NRF_FLASH_PAGE_SIZE * 2, 2),
+            ),
+        )
+    }
+
+    #[derive(Clone)]
+    pub struct CandidateFlash {
+        _private: (),
+    }
+
+    impl CandidateFlash {
+
+
+
+
+
+
+        pub unsafe fn new_after_qualification() -> Self {
+            Self { _private: () }
+        }
+
+        fn range(start: usize, length: usize) -> Result<usize, ObjectError> {
+            crate::object_region::end(start, length).ok_or(ObjectError::Io)
+        }
+
+        fn controller() -> NrfSoftdeviceFlashStorage {
+            NrfSoftdeviceFlashStorage::new(FixedPageRegion::new(
+                START,
+                NRF_FLASH_PAGE_SIZE,
+                (END - START) / NRF_FLASH_PAGE_SIZE,
+            ))
+        }
+    }
+
+    impl Flash for CandidateFlash {
+        const WRITE_SIZE: usize = 4;
+        const ERASE_SIZE: usize = NRF_FLASH_PAGE_SIZE;
+
+        fn capacity(&self) -> usize {
+            END
+        }
+
+        fn erase_range_valid(&self, start: u32, end: u32) -> bool {
+            crate::object_region::erase_valid(start as usize, end as usize)
+        }
+
+        fn read(&self, offset: u32, out: &mut [u8]) -> Result<(), ObjectError> {
+            let start = offset as usize;
+            Self::range(start, out.len())?;
+
+            unsafe {
+                core::ptr::copy_nonoverlapping(start as *const u8, out.as_mut_ptr(), out.len())
+            };
+            Ok(())
+        }
+
+        fn erase(&self, start: u32, end: u32) -> Result<(), ObjectError> {
+            let start = start as usize;
+            let end = end as usize;
+            let len = end
+                .checked_sub(start)
+                .filter(|len| *len > 0)
+                .ok_or(ObjectError::Io)?;
+            Self::range(start, len)?;
+            if start % Self::ERASE_SIZE != 0 || end % Self::ERASE_SIZE != 0 {
+                return Err(ObjectError::Io);
+            }
+            let mut controller = Self::controller();
+            for addr in (start..end).step_by(Self::ERASE_SIZE) {
+                controller.erase_page(addr).map_err(|_| ObjectError::Io)?;
+            }
+            Ok(())
+        }
+
+        fn program(&self, offset: u32, data: &[u8]) -> Result<(), ObjectError> {
+            let start = offset as usize;
+            Self::range(start, data.len())?;
+            if start % 4 != 0 || data.len() % 4 != 0 {
+                return Err(ObjectError::Io);
+            }
+            let mut controller = Self::controller();
+            let mut consumed = 0;
+            while consumed < data.len() {
+                let addr = start + consumed;
+                let count = (Self::ERASE_SIZE - addr % Self::ERASE_SIZE).min(data.len() - consumed);
+                controller
+                    .program_words(addr, &data[consumed..consumed + count])
+                    .map_err(|_| ObjectError::Io)?;
+                consumed += count;
+            }
+            Ok(())
+        }
+
+        fn replace(&self, offset: u32, data: &[u8]) -> Result<(), ObjectError> {
+            if data.is_empty()
+                || offset as usize % Self::ERASE_SIZE != 0
+                || data.len() % Self::ERASE_SIZE != 0
+            {
+                return Err(ObjectError::Io);
+            }
+            let end = Self::range(offset as usize, data.len())?;
+            self.erase(offset, end as u32)?;
+            self.program(offset, data)
+        }
     }
 }
 
@@ -502,6 +675,7 @@ pub fn read_ble_bond_record<const N: usize>(buf: &mut [u8; N]) -> Result<(), Sto
     if !NRF_FLASH_BLE_BOND_REGION.contains_range(addr, N) {
         return Err(StorageError::ReadFailed);
     }
+
 
     unsafe {
         core::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), N);
@@ -549,6 +723,18 @@ impl StorageBackend for NrfSoftdeviceFlashStorage {
 }
 
 #[cfg(feature = "nrf-flash-storage")]
+pub fn initialize_selected_softdevice_storage(
+    destination: &mut core::mem::MaybeUninit<Storage<SelectedSoftdeviceStorage>>,
+    _nvmc: NVMC,
+    log: fn(&str),
+) -> &mut Storage<SelectedSoftdeviceStorage> {
+    log("storage=nrf-softdevice-credential-flash 0x000e0000..0x000e2000\r\n");
+    Storage::initialize_in_place(destination, |backend| {
+        backend.write(NrfSoftdeviceFlashStorage::new(NRF_FLASH_CREDENTIAL_REGION))
+    })
+}
+
+#[cfg(feature = "nrf-flash-storage")]
 pub fn selected_softdevice_storage(
     _nvmc: NVMC,
     log: fn(&str),
@@ -577,6 +763,8 @@ impl NrfPinUvAuthFlashStorage {
     }
 
     fn nvmc() -> &'static nrf52840_pac::nvmc::RegisterBlock {
+
+
         unsafe { &*NVMC::ptr() }
     }
 

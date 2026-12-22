@@ -1,8 +1,10 @@
 mod manual;
 pub use manual::ManualPresenceState;
 
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceStatus {
+
     Pending,
 
     Confirmed,
@@ -10,8 +12,14 @@ pub enum PresenceStatus {
     TimedOut,
 }
 
+
+
+
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceInputKind {
+
     AlwaysPresent,
 
     PhysicalButton,
@@ -22,6 +30,7 @@ pub enum PresenceInputKind {
 }
 
 impl PresenceInputKind {
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::AlwaysPresent => "always-present",
@@ -32,8 +41,10 @@ impl PresenceInputKind {
     }
 }
 
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceActiveLevel {
+
     LevelIndependent,
 
     ActiveHigh,
@@ -44,6 +55,7 @@ pub enum PresenceActiveLevel {
 }
 
 impl PresenceActiveLevel {
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::LevelIndependent => "level-independent",
@@ -54,9 +66,11 @@ impl PresenceActiveLevel {
     }
 }
 
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Adapter-declared metadata, not proof of a physical action or trusted input source.
 pub struct PresenceInputInfo {
+
     pub kind: PresenceInputKind,
 
     pub active_level: PresenceActiveLevel,
@@ -69,6 +83,7 @@ pub struct PresenceInputInfo {
 }
 
 impl PresenceInputInfo {
+
     pub const fn always_present() -> Self {
         Self {
             kind: PresenceInputKind::AlwaysPresent,
@@ -79,6 +94,7 @@ impl PresenceInputInfo {
         }
     }
 
+
     pub const fn virtual_button(label: &'static str) -> Self {
         Self {
             kind: PresenceInputKind::VirtualButton,
@@ -88,6 +104,7 @@ impl PresenceInputInfo {
             has_timeout: false,
         }
     }
+
 
     pub const fn low_active_button(
         label: &'static str,
@@ -102,6 +119,7 @@ impl PresenceInputInfo {
             has_timeout,
         }
     }
+
 
     pub const fn unknown() -> Self {
         Self {
@@ -118,6 +136,10 @@ fn bool_label(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
 }
 
+
+
+
+
 pub fn write_presence_input_info(info: PresenceInputInfo, write: fn(&str)) {
     write("up input kind=");
     write(info.kind.label());
@@ -132,8 +154,13 @@ pub fn write_presence_input_info(info: PresenceInputInfo, write: fn(&str)) {
     write("\r\n");
 }
 
+
+
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceReason {
+
     MakeCredential,
 
     GetAssertion,
@@ -144,6 +171,7 @@ pub enum PresenceReason {
 }
 
 impl PresenceReason {
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::MakeCredential => "makeCredential",
@@ -154,9 +182,14 @@ impl PresenceReason {
     }
 }
 
+
+
+
+
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceUiHint {
+
     Idle,
 
     TouchRequired,
@@ -167,6 +200,7 @@ pub enum PresenceUiHint {
 }
 
 impl PresenceUiHint {
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::Idle => "idle",
@@ -177,8 +211,13 @@ impl PresenceUiHint {
     }
 }
 
+
+
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceUserAction {
+
     None,
 
     PressOrHold,
@@ -189,6 +228,7 @@ pub enum PresenceUserAction {
 }
 
 impl PresenceUserAction {
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::None => "none",
@@ -199,8 +239,10 @@ impl PresenceUserAction {
     }
 }
 
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresenceEvent {
+
     WaitStarted {
         reason: PresenceReason,
         ui_hint: PresenceUiHint,
@@ -223,6 +265,7 @@ pub enum PresenceEvent {
 }
 
 impl PresenceEvent {
+
     pub const fn label(self) -> &'static str {
         match self {
             Self::WaitStarted { .. } => "wait-started",
@@ -231,6 +274,7 @@ impl PresenceEvent {
             Self::Cancelled { .. } => "cancelled",
         }
     }
+
 
     pub const fn reason(self) -> PresenceReason {
         match self {
@@ -241,6 +285,7 @@ impl PresenceEvent {
         }
     }
 
+
     pub const fn ui_hint(self) -> PresenceUiHint {
         match self {
             Self::WaitStarted { ui_hint, .. }
@@ -250,6 +295,7 @@ impl PresenceEvent {
         }
     }
 
+
     pub const fn user_action(self) -> PresenceUserAction {
         match self {
             Self::WaitStarted { .. } => PresenceUserAction::PressOrHold,
@@ -258,6 +304,9 @@ impl PresenceEvent {
         }
     }
 }
+
+
+
 
 pub fn presence_user_message(event: PresenceEvent, button_label: &str) -> heapless::String<96> {
     use core::fmt::Write;
@@ -284,9 +333,15 @@ pub fn presence_user_message(event: PresenceEvent, button_label: &str) -> heaple
     message
 }
 
+
+
+
+
 pub trait PresenceObserver {
+
     fn on_presence_event(&mut self, event: PresenceEvent);
 }
+
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoPresenceObserver;
@@ -295,12 +350,17 @@ impl PresenceObserver for NoPresenceObserver {
     fn on_presence_event(&mut self, _event: PresenceEvent) {}
 }
 
+
+
+
+
 #[derive(Clone, Copy)]
 pub struct TextPresenceObserver {
     write: fn(&str),
 }
 
 impl TextPresenceObserver {
+
     pub const fn new(write: fn(&str)) -> Self {
         Self { write }
     }
@@ -320,6 +380,7 @@ impl PresenceObserver for TextPresenceObserver {
     }
 }
 
+
 #[cfg(feature = "defmt-log")]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DefmtPresenceObserver;
@@ -337,11 +398,34 @@ impl PresenceObserver for DefmtPresenceObserver {
     }
 }
 
+
+
+
+
 /// Presence provider; poll must not block cancellation processing.
 pub trait UserPresence {
+    fn wait_for_confirmation(&mut self, condition: PresenceCondition) -> bool {
+        condition == PresenceCondition::Touch && self.wait_for_presence()
+    }
+    fn supports_hold(&self) -> bool {
+        false
+    }
+
+    fn begin_confirmation(&mut self, condition: PresenceCondition) -> bool {
+        if condition != PresenceCondition::Touch {
+            return false;
+        }
+        self.begin_wait();
+        true
+    }
+
     fn is_present(&mut self) -> bool;
 
+
     fn begin_wait(&mut self) {}
+
+
+
 
     fn poll(&mut self) -> PresenceStatus {
         if self.is_present() {
@@ -351,18 +435,32 @@ pub trait UserPresence {
         }
     }
 
+
     fn cancel(&mut self) {}
+
+
+
+
 
     fn wait_for_presence(&mut self) -> bool {
         self.is_present()
     }
 }
 
+
+
+
+
 pub trait UserPresenceInput: UserPresence {
+
     fn input_info(&self) -> PresenceInputInfo {
         PresenceInputInfo::unknown()
     }
 }
+
+
+
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PollCountPresenceConfig {
@@ -373,6 +471,7 @@ pub struct PollCountPresenceConfig {
 }
 
 impl PollCountPresenceConfig {
+
     pub const fn low_active_button(
         label: &'static str,
         stable_polls_required: u32,
@@ -386,10 +485,12 @@ impl PollCountPresenceConfig {
         }
     }
 
+
     pub const fn requiring_release_before_press(mut self) -> Self {
         self.release_before_press = true;
         self
     }
+
 
     pub const fn state(self) -> PollCountPresenceState {
         let state = PollCountPresenceState::new(self.stable_polls_required, self.timeout_polls);
@@ -400,6 +501,10 @@ impl PollCountPresenceConfig {
         }
     }
 }
+
+
+
+
 
 #[derive(Clone, Copy, Debug)]
 /// Debounce/timeout in caller-controlled poll counts, not elapsed time.
@@ -415,6 +520,7 @@ pub struct PollCountPresenceState {
 }
 
 impl PollCountPresenceState {
+
     pub const fn new(stable_polls_required: u32, timeout_polls: u32) -> Self {
         Self {
             stable_polls_required,
@@ -427,11 +533,13 @@ impl PollCountPresenceState {
         }
     }
 
+
     pub const fn requiring_release_before_press(mut self) -> Self {
         self.release_before_press = true;
         self.released = false;
         self
     }
+
 
     pub fn begin_wait(&mut self) {
         self.stable_polls = 0;
@@ -439,6 +547,7 @@ impl PollCountPresenceState {
         self.confirmed = false;
         self.released = !self.release_before_press;
     }
+
 
     pub fn poll(&mut self, active: bool) -> PresenceStatus {
         if self.confirmed {
@@ -470,18 +579,25 @@ impl PollCountPresenceState {
         }
     }
 
+
     pub fn cancel(&mut self) {
         self.begin_wait();
     }
+
 
     pub const fn is_confirmed(&self) -> bool {
         self.confirmed
     }
 
+
     pub const fn ready_for_press(&self) -> bool {
         self.released && !self.confirmed
     }
 }
+
+
+
+
 
 #[derive(Clone, Copy, Debug)]
 /// Uses caller-supplied monotonic ticks in one consistent unit.
@@ -494,6 +610,54 @@ pub struct TimedPresenceState {
     confirmed: bool,
 }
 
+
+pub struct StableRelease {
+    since: Option<u64>,
+    ticks: u64,
+}
+impl StableRelease {
+    pub const fn new(ticks: u64) -> Self {
+        Self { since: None, ticks }
+    }
+    pub fn reset(&mut self) {
+        self.since = None;
+    }
+    pub fn poll(&mut self, now: u64, pressed: bool) -> bool {
+        if pressed {
+            self.reset();
+            return false;
+        }
+        if self.since.is_none_or(|start| now < start) {
+            self.since = Some(now);
+        }
+        now - self.since.unwrap() >= self.ticks
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimedPresenceConfig {
     pub stable_ticks_required: u64,
@@ -502,6 +666,7 @@ pub struct TimedPresenceConfig {
 }
 
 impl TimedPresenceConfig {
+
     pub const fn low_active_button(
         label: &'static str,
         stable_ticks_required: u64,
@@ -514,12 +679,17 @@ impl TimedPresenceConfig {
         }
     }
 
+
     pub const fn state(self) -> TimedPresenceState {
         TimedPresenceState::new(self.stable_ticks_required, self.timeout_ticks)
     }
 }
 
 impl TimedPresenceState {
+    pub fn set_stable_ticks(&mut self, ticks: u64) {
+        self.stable_ticks_required = ticks;
+    }
+
     pub const fn new(stable_ticks_required: u64, timeout_ticks: u64) -> Self {
         Self {
             stable_ticks_required,
@@ -530,11 +700,13 @@ impl TimedPresenceState {
         }
     }
 
+
     pub fn begin_wait(&mut self, now: u64) {
         self.wait_started = Some(now);
         self.stable_since = None;
         self.confirmed = false;
     }
+
 
     pub fn poll(&mut self, now: u64, active: bool) -> PresenceStatus {
         if self.confirmed {
@@ -542,6 +714,9 @@ impl TimedPresenceState {
         }
 
         let start = *self.wait_started.get_or_insert(now);
+        if now.saturating_sub(start) >= self.timeout_ticks {
+            return PresenceStatus::TimedOut;
+        }
         if active {
             let stable_start = *self.stable_since.get_or_insert(now);
             if now.saturating_sub(stable_start) >= self.stable_ticks_required {
@@ -552,12 +727,9 @@ impl TimedPresenceState {
             self.stable_since = None;
         }
 
-        if now.saturating_sub(start) >= self.timeout_ticks {
-            PresenceStatus::TimedOut
-        } else {
-            PresenceStatus::Pending
-        }
+        PresenceStatus::Pending
     }
+
 
     pub fn cancel(&mut self) {
         self.wait_started = None;
@@ -565,14 +737,38 @@ impl TimedPresenceState {
         self.confirmed = false;
     }
 
+
     pub const fn is_confirmed(&self) -> bool {
         self.confirmed
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresenceCondition {
+    Touch,
+    HoldMillis(u32),
+}
+
+
+pub const fn confirmation_condition(
+    reason: PresenceReason,
+    long_touch_reset: bool,
+) -> PresenceCondition {
+    match (reason, long_touch_reset) {
+        (PresenceReason::Reset, true) => PresenceCondition::HoldMillis(5_000),
+        _ => PresenceCondition::Touch,
+    }
+}
+
+
 pub const DEFAULT_GPIO_PRESENCE_TIMEOUT_SECS: u64 = 10;
 
+
 pub const DEFAULT_GPIO_PRESENCE_STABLE_MILLIS: u64 = 30;
+
+
+
+
 
 /// Bypasses physical confirmation; test/maintenance only, never real credentials.
 pub struct AlwaysPresent;
@@ -589,12 +785,18 @@ impl UserPresenceInput for AlwaysPresent {
     }
 }
 
+
+
+
+
+
 /// Currently confirms presence without a physical user action.
 pub struct VirtualUserPresence {
     label: &'static str,
 }
 
 impl VirtualUserPresence {
+
     pub const fn new(label: &'static str) -> Self {
         Self { label }
     }

@@ -1,9 +1,17 @@
+
+
 use crate::ctaphid::trusted::{TrustedBackend, TrustedResult};
 use trusted_boundary::{
     TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX, TrustedCallDescriptor, operation, status,
 };
+use zeroize::Zeroize;
 
-/// NSC client; workspace and stack descriptors must remain within the authorized NS window.
+pub use super::arm_apdu_gateway::ArmApduWorkspace;
+pub type ArmApduGateway<'a> =
+    super::arm_apdu_gateway::ArmApduGateway<'a, super::arm_apdu_gateway::ArmNscApduGate>;
+
+
+
 pub struct ArmGatewayBackend {
     gateway_address: u32,
     request: [u8; TRUSTED_REQUEST_MAX as usize],
@@ -12,8 +20,14 @@ pub struct ArmGatewayBackend {
     pending: bool,
 }
 
+
+
+
+
+
+
 #[repr(C)]
-/// Port-owned NS shared workspace; descriptor and payload must fit one authorized window.
+
 pub struct ArmGatewaySharedBuffers {
     descriptor: TrustedCallDescriptor,
     request: [u8; TRUSTED_REQUEST_MAX as usize],
@@ -37,8 +51,12 @@ impl ArmGatewaySharedBuffers {
     }
 }
 
-/// Construction requires a valid NSC entry with the expected ABI and an authorized shared window.
-/// Serialize all calls; exclude task/IRQ/DMA access to the workspace for the backend lifetime.
+
+
+
+
+
+
 pub struct ArmSharedGatewayBackend<'a> {
     gateway_address: u32,
     shared: &'a mut ArmGatewaySharedBuffers,
@@ -46,14 +64,115 @@ pub struct ArmSharedGatewayBackend<'a> {
     pending: bool,
 }
 
-/// Construction requires a valid NSC service entry with the expected ABI and authorized workspace.
-/// Use a dedicated serialized workspace, separate from concurrent CTAP/radio calls.
+
+
+
+
+
+
+
+
 pub struct ArmSharedServiceGateway<'a> {
     gateway_address: u32,
     shared: &'a mut ArmGatewaySharedBuffers,
 }
 
+
+#[repr(C)]
+pub struct ArmCompactServiceWorkspace<const R: usize, const S: usize> {
+    descriptor: TrustedCallDescriptor,
+    request: [u8; R],
+    response: [u8; S],
+}
+impl<const R: usize, const S: usize> ArmCompactServiceWorkspace<R, S> {
+    pub const fn new() -> Self {
+        Self {
+            descriptor: TrustedCallDescriptor {
+                request_ptr: 0,
+                request_len: 0,
+                response_ptr: 0,
+                response_capacity: 0,
+                response_len: 0,
+                status: 0,
+            },
+            request: [0; R],
+            response: [0; S],
+        }
+    }
+}
+impl<const R: usize, const S: usize> Default for ArmCompactServiceWorkspace<R, S> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+
+
+pub struct ArmCompactServiceGateway<'a, const R: usize, const S: usize> {
+    gateway_address: u32,
+    shared: &'a mut ArmCompactServiceWorkspace<R, S>,
+}
+impl<'a, const R: usize, const S: usize> ArmCompactServiceGateway<'a, R, S> {
+
+
+
+
+    pub const unsafe fn new(
+        gateway_address: u32,
+        shared: &'a mut ArmCompactServiceWorkspace<R, S>,
+    ) -> Self {
+        Self {
+            gateway_address: gateway_address | 1,
+            shared,
+        }
+    }
+
+
+    pub fn call_with_request(
+        &mut self,
+        operation_code: u32,
+        input: &[u8],
+        output: &mut [u8],
+    ) -> bool {
+        if input.len() > R || output.is_empty() || output.len() > S {
+            return false;
+        }
+        self.shared.request.zeroize();
+        self.shared.response.zeroize();
+        self.shared.request[..input.len()].copy_from_slice(input);
+        self.shared.descriptor = TrustedCallDescriptor {
+            request_ptr: if input.is_empty() {
+                0
+            } else {
+                self.shared.request.as_ptr() as u32
+            },
+            request_len: input.len() as u32,
+            response_ptr: self.shared.response.as_mut_ptr() as u32,
+            response_capacity: output.len() as u32,
+            response_len: 0,
+            status: operation_code,
+        };
+        let returned: u32;
+        unsafe {
+            core::arch::asm!("blx r4", in("r4") self.gateway_address,
+                inout("r0") core::ptr::addr_of_mut!(self.shared.descriptor) as u32 => returned,
+                out("r1") _, out("r2") _, out("r3") _, out("r12") _, out("lr") _);
+        }
+        let valid = returned == status::OK
+            && self.shared.descriptor.status == status::OK
+            && self.shared.descriptor.response_len as usize == output.len();
+        if valid {
+            output.copy_from_slice(&self.shared.response[..output.len()]);
+        }
+        self.shared.request.zeroize();
+        self.shared.response.zeroize();
+        valid
+    }
+}
+
 impl<'a> ArmSharedServiceGateway<'a> {
+
+
     pub const unsafe fn new(gateway_address: u32, shared: &'a mut ArmGatewaySharedBuffers) -> Self {
         Self {
             gateway_address: gateway_address | 1,
@@ -61,12 +180,18 @@ impl<'a> ArmSharedServiceGateway<'a> {
         }
     }
 
+
     pub fn call(&mut self, operation_code: u32, output: &mut [u8]) -> bool {
         self.call_with_request(operation_code, &[], output)
     }
 
-    /// Requires exact-length service output; failure leaves caller output unchanged.
-    /// Workspace cleanup is not an all-path secret-erasure guarantee.
+
+
+
+
+
+
+
     pub fn call_with_request(
         &mut self,
         operation_code: u32,
@@ -111,15 +236,71 @@ impl<'a> ArmSharedServiceGateway<'a> {
         if accepted {
             output.copy_from_slice(&self.shared.response[..response_len]);
         }
-        self.shared.request[..input.len()].fill(0);
-        self.shared.response[..response_len].fill(0);
+        self.shared.request.zeroize();
+        self.shared.response.zeroize();
         accepted
     }
 }
 
+
+
+#[cfg(any(any()                    , feature = "trustzone-card-layout"))]
+pub struct ArmCardPinGateway<'a>(ArmSharedServiceGateway<'a>);
+
+#[cfg(any(any()                    , feature = "trustzone-card-layout"))]
+impl<'a> ArmCardPinGateway<'a> {
+
+
+
+    pub const unsafe fn new(address: u32, workspace: &'a mut ArmGatewaySharedBuffers) -> Self {
+        Self(unsafe { ArmSharedServiceGateway::new(address, workspace) })
+    }
+
+    pub fn report(&mut self, input: &mut [u8], output: &mut [u8; 64]) -> bool {
+        output.zeroize();
+        let accepted = input.len() == 64
+            && self
+                .0
+                .call_with_request(operation::CARD_PIN_REPORT, input, output);
+        input.zeroize();
+        if !accepted {
+            output.zeroize();
+        }
+        accepted
+    }
+
+
+    pub fn disconnect(&mut self) -> bool {
+        let mut ack = [0];
+        self.0.call(operation::CARD_PIN_DISCONNECT, &mut ack) && ack == [1]
+    }
+}
+
+#[inline]
+fn call_nsc(address: u32, descriptor: u32) -> u32 {
+    let returned_status;
+    unsafe {
+        core::arch::asm!(
+            "blx r4",
+            in("r4") address,
+            inout("r0") descriptor => returned_status,
+            out("r1") _,
+            out("r2") _,
+            out("r3") _,
+            out("r12") _,
+            out("lr") _,
+        );
+    }
+    returned_status
+}
+
 impl<'a> ArmSharedGatewayBackend<'a> {
+
+
     pub const unsafe fn new(gateway_address: u32, shared: &'a mut ArmGatewaySharedBuffers) -> Self {
         Self {
+
+
             gateway_address: gateway_address | 1,
             shared,
             response_len: 0,
@@ -128,54 +309,19 @@ impl<'a> ArmSharedGatewayBackend<'a> {
     }
 
     fn invoke(&mut self, operation_code: u32, request: &[u8]) -> u32 {
-        if request.len() > self.shared.request.len() {
-            return status::INVALID_REQUEST;
-        }
-        self.shared.request[..request.len()].copy_from_slice(request);
-        self.shared.descriptor = TrustedCallDescriptor {
-            request_ptr: if request.is_empty() {
-                0
-            } else {
-                self.shared.request.as_ptr() as u32
-            },
-            request_len: request.len() as u32,
-            response_ptr: self.shared.response.as_mut_ptr() as u32,
-            response_capacity: self.shared.response.len() as u32,
-            response_len: 0,
-            status: operation_code,
-        };
-        let returned_status: u32;
-        unsafe {
-            core::arch::asm!(
-                "blx r4",
-                in("r4") self.gateway_address,
-                inout("r0") core::ptr::addr_of_mut!(self.shared.descriptor) as u32 => returned_status,
-                out("r1") _,
-                out("r2") _,
-                out("r3") _,
-                out("r12") _,
-                out("lr") _,
-            );
-        }
-        self.shared.request[..request.len()].fill(0);
-        self.response_len = usize::try_from(self.shared.descriptor.response_len)
-            .ok()
-            .filter(|len| *len <= self.shared.response.len())
-            .unwrap_or(0);
-        if returned_status == self.shared.descriptor.status {
-            returned_status
-        } else {
-            status::INVALID_DESCRIPTOR
-        }
+        super::synchronous_call::invoke(
+            operation_code,
+            request,
+            &mut self.shared.request,
+            &mut self.shared.response,
+            &mut self.shared.descriptor,
+            &mut self.response_len,
+            |pointer| call_nsc(self.gateway_address, pointer),
+        )
     }
 
     fn result(&self, call_status: u32) -> TrustedResult<'_> {
-        match call_status {
-            status::OK => TrustedResult::Response(&self.shared.response[..self.response_len]),
-            status::USER_PRESENCE_PENDING => TrustedResult::UserPresencePending,
-            status::BUSY => TrustedResult::Busy,
-            _ => TrustedResult::InvalidRequest,
-        }
+        super::synchronous_call::result(call_status, &self.shared.response, self.response_len)
     }
 }
 
@@ -216,9 +362,12 @@ impl TrustedBackend for ArmSharedGatewayBackend<'_> {
 }
 
 impl ArmGatewayBackend {
-    /// # Safety
-    /// Supply a valid Thumb NSC entry with the expected ABI and an authorized stable NS layout.
-    /// All stack descriptors and backend buffers must be accessible to that service.
+
+
+
+
+
+
     pub const unsafe fn new(gateway_address: u32) -> Self {
         Self {
             gateway_address,
@@ -230,54 +379,27 @@ impl ArmGatewayBackend {
     }
 
     fn invoke(&mut self, operation_code: u32, request: &[u8]) -> u32 {
-        if request.len() > self.request.len() {
-            return status::INVALID_REQUEST;
-        }
-        self.request[..request.len()].copy_from_slice(request);
         let mut descriptor = TrustedCallDescriptor {
-            request_ptr: if request.is_empty() {
-                0
-            } else {
-                self.request.as_ptr() as u32
-            },
-            request_len: request.len() as u32,
-            response_ptr: self.response.as_mut_ptr() as u32,
-            response_capacity: self.response.len() as u32,
+            request_ptr: 0,
+            request_len: 0,
+            response_ptr: 0,
+            response_capacity: 0,
             response_len: 0,
-            status: operation_code,
+            status: 0,
         };
-        let returned_status: u32;
-        unsafe {
-            core::arch::asm!(
-                "blx r4",
-                in("r4") self.gateway_address,
-                inout("r0") core::ptr::addr_of_mut!(descriptor) as u32 => returned_status,
-                out("r1") _,
-                out("r2") _,
-                out("r3") _,
-                out("r12") _,
-                out("lr") _,
-            );
-        }
-        self.request[..request.len()].fill(0);
-        self.response_len = usize::try_from(descriptor.response_len)
-            .ok()
-            .filter(|len| *len <= self.response.len())
-            .unwrap_or(0);
-        if returned_status == descriptor.status {
-            returned_status
-        } else {
-            status::INVALID_DESCRIPTOR
-        }
+        super::synchronous_call::invoke(
+            operation_code,
+            request,
+            &mut self.request,
+            &mut self.response,
+            &mut descriptor,
+            &mut self.response_len,
+            |pointer| call_nsc(self.gateway_address, pointer),
+        )
     }
 
     fn result(&self, call_status: u32) -> TrustedResult<'_> {
-        match call_status {
-            status::OK => TrustedResult::Response(&self.response[..self.response_len]),
-            status::USER_PRESENCE_PENDING => TrustedResult::UserPresencePending,
-            status::BUSY => TrustedResult::Busy,
-            _ => TrustedResult::InvalidRequest,
-        }
+        super::synchronous_call::result(call_status, &self.response, self.response_len)
     }
 }
 

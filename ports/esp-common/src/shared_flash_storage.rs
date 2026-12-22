@@ -21,8 +21,21 @@ use crate::{
     flash_region::{EspFlashStorageSource, find_partition_region},
 };
 
+#[cfg(not(feature = "wroom-cooperative-flash"))]
 /// Platform critical-section exclusion; board owns flash layout and safe other-core/XIP coordination.
 pub type SharedEspFlash<'d> = Mutex<CriticalSectionRawMutex, RefCell<FlashStorage<'d>>>;
+
+#[cfg(feature = "wroom-cooperative-flash")]
+pub struct SharedEspFlash<'d> {
+    inner: Mutex<CriticalSectionRawMutex, RefCell<FlashStorage<'d>>>,
+}
+
+#[cfg(feature = "wroom-cooperative-flash")]
+impl<'d> SharedEspFlash<'d> {
+    pub fn lock<R>(&self, f: impl FnOnce(&RefCell<FlashStorage<'d>>) -> R) -> R {
+        crate::flash_rendezvous::with(|| self.inner.lock(f))
+    }
+}
 
 /// Plain flash pages with board-provided partition/fallback reservation, not encrypted or rollback protected.
 pub struct SharedEspFlashCredentialStorage<'d> {
@@ -39,11 +52,23 @@ pub struct EspFlashBondStore<'d> {
 }
 
 pub fn new_shared_esp_flash(flash: FLASH<'static>) -> SharedEspFlash<'static> {
+    #[cfg(feature = "wroom-cooperative-flash")]
+    return SharedEspFlash {
+        inner: Mutex::new(RefCell::new(FlashStorage::new(flash))),
+    };
+    #[cfg(not(feature = "wroom-cooperative-flash"))]
     Mutex::new(RefCell::new(FlashStorage::new(flash)))
 }
 
 #[cfg(feature = "multicore-flash")]
 pub fn new_multicore_shared_esp_flash(flash: FLASH<'static>) -> SharedEspFlash<'static> {
+    #[cfg(feature = "wroom-cooperative-flash")]
+    return SharedEspFlash {
+
+
+        inner: Mutex::new(RefCell::new(unsafe { FlashStorage::new(flash).multicore_ignore() })),
+    };
+    #[cfg(not(feature = "wroom-cooperative-flash"))]
     Mutex::new(RefCell::new(FlashStorage::new(flash).multicore_auto_park()))
 }
 

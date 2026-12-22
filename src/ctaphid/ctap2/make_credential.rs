@@ -12,7 +12,9 @@ use crate::ctaphid::entropy::EntropySource;
 use crate::ctaphid::key_store::PrivateKeyStore;
 use crate::ctaphid::pin_uv_auth::{PERMISSION_MAKE_CREDENTIAL, PinUvAuthProvider};
 use crate::ctaphid::storage::{Storage, StorageBackend};
-use crate::ctaphid::user_verification::UserVerification;
+use crate::ctaphid::user_verification::{
+    LocalVerificationOperation, LocalVerificationRequest, UserVerification,
+};
 use crate::ctaphid::{attestation, cbor, credential};
 use crate::presence::UserPresence;
 use zeroize::Zeroize;
@@ -27,6 +29,16 @@ use super::request::{
 };
 use super::{MakeCredentialRequest, status};
 
+
+
+#[cfg_attr(
+    any(
+        feature = "ctaphid-small-message-buffers",
+        feature = "ctap-outlined-handlers",
+        feature = "experimental-ml-dsa-mldsa-native"
+    ),
+    inline(never)
+)]
 /// Requires configured response capacity; undersized buffers may panic.
 /// Persistence/cleanup failure requires backend reconciliation, not blind command replay.
 pub(super) fn make_credential<
@@ -58,8 +70,14 @@ pub(super) fn make_credential<
         }
     };
     debug!("request parsed successfully");
+    #[cfg(feature = "hmac-secret-mc")]
+    if req.hmac_secret_mc.is_some() && !super::capabilities::CURRENT.supports_make_credential_prf()
+    {
+        buf[0] = status::UNSUPPORTED_OPTION;
+        return &buf[..1];
+    }
 
-    if super::request::has_unsupported_options(&req.options) {
+    if super::request::has_unsupported_options_with_uv(&req.options, verification.supports_uv()) {
         debug!("unsupported make_credential options");
         buf[0] = status::UNSUPPORTED_OPTION;
         return &buf[..1];
@@ -87,7 +105,14 @@ pub(super) fn make_credential<
         return &buf[..1];
     }
 
-    let user_verified = pin_uv_verified || verification.verify().is_verified();
+    let user_verified = pin_uv_verified
+        || verification
+            .verify_request(LocalVerificationRequest {
+                operation: LocalVerificationOperation::MakeCredential,
+                rp_id_hash,
+                client_data_hash: req.client_data_hash,
+            })
+            .is_verified();
     if req.options.uv == Some(true) && !user_verified {
         debug!("user verification not confirmed");
         buf[0] = status::OPERATION_DENIED;
@@ -127,6 +152,23 @@ pub(super) fn make_credential<
         }
     }
 
+    #[cfg(feature = "hmac-secret-mc")]
+    let mc_state = match req.hmac_secret_mc.as_ref() {
+        Some(input) => match super::client_pin::establish_hmac_secret(
+            pin_uv_auth,
+            input.protocol,
+            &input.key_agreement,
+            input.salt_enc,
+            input.salt_auth,
+        ) {
+            Ok(state) => Some(state),
+            Err(error) => {
+                buf[0] = error;
+                return &buf[..1];
+            }
+        },
+        None => None,
+    };
     let response = make_credential_success(
         buf,
         storage,
@@ -139,12 +181,15 @@ pub(super) fn make_credential<
         req.user_id,
         req.user_name,
         req.user_display_name,
-        req.options.rk == Some(true),
+        super::capabilities::CURRENT.resident_key && req.options.rk == Some(true),
         req.protection,
         req.cred_protect_output,
         req.hmac_secret_requested,
         req.cred_blob,
         user_verified,
+        pin_uv_auth,
+        #[cfg(feature = "hmac-secret-mc")]
+        mc_state.as_ref(),
     );
     if response.first() == Some(&status::OK) && pin_uv_verified {
         pin_uv_auth.clear_pin_uv_auth_token_after_user_presence(
@@ -153,6 +198,7 @@ pub(super) fn make_credential<
     }
     response
 }
+
 
 pub(super) fn parse_make_credential_request<'a>(
     request: &'a [u8],
@@ -168,6 +214,8 @@ pub(super) fn parse_make_credential_request<'a>(
     let mut options = None;
     let mut cred_protect_output = None;
     let mut hmac_secret_requested = false;
+    #[cfg(feature = "hmac-secret-mc")]
+    let mut hmac_secret_mc = None;
     let mut cred_blob = None;
     let mut extensions_present = false;
     let mut pin_uv_auth_param = None;
@@ -236,6 +284,10 @@ pub(super) fn parse_make_credential_request<'a>(
                 let extensions = read_make_credential_extensions(r.remaining())?;
                 cred_protect_output = extensions.cred_protect;
                 hmac_secret_requested = extensions.hmac_secret;
+                #[cfg(feature = "hmac-secret-mc")]
+                {
+                    hmac_secret_mc = extensions.hmac_secret_mc;
+                }
                 cred_blob = extensions.cred_blob;
                 extensions_present = true;
                 r.skip_value().ok_or(RequestError::InvalidCbor)?;
@@ -285,6 +337,8 @@ pub(super) fn parse_make_credential_request<'a>(
         protection: cred_protect_output.unwrap_or(CredentialProtection::UserVerificationOptional),
         cred_protect_output,
         hmac_secret_requested,
+        #[cfg(feature = "hmac-secret-mc")]
+        hmac_secret_mc,
         cred_blob,
         pub_key_cred_params: pub_key_cred_params.ok_or(RequestError::MissingParameter)?,
         exclude_list,
@@ -321,6 +375,11 @@ fn select_pub_key_cred_param<K: PrivateKeyStore>(
     Ok(selected)
 }
 
+
+
+
+
+
 fn read_pub_key_cred_param_algorithm(
     data: &[u8],
 ) -> Result<Option<credential::CredentialAlgorithm>, RequestError> {
@@ -328,6 +387,7 @@ fn read_pub_key_cred_param_algorithm(
 
     let map_len = read_typed_map_len(&mut r)?;
     let mut algorithm = None;
+    let mut kind = None;
 
     for _ in 0..map_len {
         let key = read_typed_text(&mut r)?;
@@ -337,15 +397,23 @@ fn read_pub_key_cred_param_algorithm(
                 return Err(RequestError::InvalidCbor);
             }
             algorithm = Some(read_typed_integer(&mut r)?);
+        } else if key == b"type" {
+            if kind.is_some() {
+                return Err(RequestError::InvalidCbor);
+            }
+            kind = Some(read_typed_text(&mut r)?);
         } else {
             r.skip_value().ok_or(RequestError::InvalidCbor)?;
         }
     }
 
+    let algorithm = algorithm.ok_or(RequestError::MissingParameter)?;
+    let kind = kind.ok_or(RequestError::MissingParameter)?;
+    if kind != b"public-key" {
+        return Ok(None);
+    }
     Ok(match algorithm {
-        Some(CborInteger::Negative(value)) => {
-            credential::CredentialAlgorithm::from_cose_algorithm(value)
-        }
+        CborInteger::Negative(value) => credential::CredentialAlgorithm::from_cose_algorithm(value),
         _ => None,
     })
 }
@@ -368,6 +436,8 @@ fn make_credential_success<'a, B: StorageBackend, K: PrivateKeyStore, E: Entropy
     hmac_secret_requested: bool,
     cred_blob: Option<&[u8]>,
     user_verified: bool,
+    _pin_uv_auth: &mut impl PinUvAuthProvider,
+    #[cfg(feature = "hmac-secret-mc")] mc_state: Option<&super::client_pin::HmacSecretState>,
 ) -> &'a [u8] {
     let stored_cred_blob = cred_blob.is_some_and(|blob| {
         cfg!(feature = "cred-blob") && is_resident && blob.len() <= credential::CRED_BLOB_MAX_LEN
@@ -400,20 +470,9 @@ fn make_credential_success<'a, B: StorageBackend, K: PrivateKeyStore, E: Entropy
     };
     debug!("credential created");
 
-    let mut auth_data_buf = [0u8; super::buffers::ATTESTED_AUTH_DATA_LEN];
-    let mut cose_key_buf = [0u8; super::buffers::CREDENTIAL_COSE_KEY_LEN];
-    let Some(credential_public_key) = key_store.write_public_key_cose(
-        credential.algorithm,
-        &credential.key_material,
-        &mut cose_key_buf,
-    ) else {
-        abort_created_key(storage, key_store, &credential);
-        buf[0] = status::OPERATION_DENIED;
-        return &buf[..1];
-    };
     let hmac_secret_output = hmac_secret_requested.then(|| {
         if credential.algorithm != credential::CredentialAlgorithm::Es256 {
-            return false;
+            return key_store.supports_hmac_secret(credential.algorithm);
         }
         let mut without_uv = key_store.hmac_secret_cred_random(&credential.key_material, false);
         let mut with_uv = if without_uv.is_some() {
@@ -426,46 +485,88 @@ fn make_credential_success<'a, B: StorageBackend, K: PrivateKeyStore, E: Entropy
         with_uv.zeroize();
         available
     });
-    let auth_data = crate::ctaphid::auth_data::write_attested_authenticator_data_with_cose_key(
-        &mut auth_data_buf,
-        rp_id_hash,
-        &credential.id,
-        credential_public_key,
-        cred_protect_output,
-        hmac_secret_output,
-        cred_blob.map(|_| stored_cred_blob),
-        user_verified,
-    )
-    .unwrap();
-    debug!("auth_data len: {}", auth_data.len());
+    #[cfg(feature = "hmac-secret-mc")]
+    let mut mc_output = [0u8; 80];
+    #[cfg(feature = "hmac-secret-mc")]
+    let mc_result = match mc_state {
+        Some(state) if hmac_secret_output == Some(true) => {
+            match super::client_pin::evaluate_hmac_secret_for_key(
+                _pin_uv_auth,
+                state,
+                key_store,
+                credential.algorithm,
+                &credential.key_material,
+                user_verified,
+                entropy,
+                &mut mc_output,
+            ) {
+                Some(result) => Some(result),
+                None => {
+                    abort_created_key(storage, key_store, &credential);
+                    buf[0] = status::OPERATION_DENIED;
+                    return &buf[..1];
+                }
+            }
+        }
+        Some(_) => {
+            abort_created_key(storage, key_store, &credential);
+            buf[0] = status::UNSUPPORTED_OPTION;
+            return &buf[..1];
+        }
+        None => None,
+    };
+    #[cfg(not(feature = "hmac-secret-mc"))]
+    let mc_result: Option<&[u8]> = None;
+    let none_attestation = key_store.uses_none_attestation(credential.algorithm);
 
-    let mut sig_buf = [0u8; super::buffers::CREDENTIAL_SIGNATURE_LEN];
-    let Some(signature) = key_store.sign_for_algorithm(
-        credential.algorithm,
-        &credential.key_material,
-        auth_data,
-        client_data_hash,
-        &mut sig_buf,
-    ) else {
+    let encoded = {
+        let mut w = cbor::Writer::new(buf);
+        w.write_raw_u8(status::OK)
+            .and_then(|_| {
+                attestation::write_attestation_object_in_place(
+                    &mut w,
+                    (!none_attestation).then(|| credential.algorithm.cose_algorithm()),
+                    super::buffers::ATTESTED_AUTH_DATA_LEN,
+                    super::buffers::CREDENTIAL_SIGNATURE_LEN,
+                    key_store,
+                    |key_store, out| {
+                        crate::ctaphid::auth_data::write_attested_authenticator_data_with_key_writer(
+                            out,
+                            rp_id_hash,
+                            &credential.id,
+                            |out| key_store.write_public_key_cose(credential.algorithm, &credential.key_material, out).map(|key| key.len()),
+                            cred_protect_output,
+                            hmac_secret_output,
+                            cred_blob.map(|_| stored_cred_blob),
+                            user_verified,
+                            mc_result,
+                        ).map(|auth| auth.len())
+                    },
+                    |key_store, auth_data, out| {
+                        key_store
+                            .sign_for_algorithm(
+                                credential.algorithm,
+                                &credential.key_material,
+                                auth_data,
+                                client_data_hash,
+                                out,
+                            )
+                            .map(|signature| signature.len())
+                    },
+                )
+            })
+            .map(|_| w.finish().len())
+    };
+    #[cfg(feature = "hmac-secret-mc")]
+    mc_output.zeroize();
+    debug!("attestation object written");
+
+    let Some(len) = encoded else {
         abort_created_key(storage, key_store, &credential);
         buf[0] = status::OPERATION_DENIED;
         return &buf[..1];
     };
-    debug!("signature len: {}", signature.len());
-
-    let mut w = cbor::Writer::new(buf);
-    w.write_raw_u8(status::OK).unwrap();
-
-    attestation::write_packed_attestation_object_with_algorithm(
-        &mut w,
-        auth_data,
-        signature,
-        credential.algorithm.cose_algorithm(),
-    )
-    .unwrap();
-    debug!("attestation object written");
-
-    let result = w.finish();
+    let result = &buf[..len];
     debug!("response len: {}", result.len());
     result
 }
@@ -475,6 +576,8 @@ fn abort_created_key<B: StorageBackend, K: PrivateKeyStore>(
     key_store: &mut K,
     credential: &credential::Credential,
 ) {
+
+
     if credential::delete_by_id(storage, &credential.id).is_ok() {
         let _ = key_store.release_key_material(credential.algorithm, &credential.key_material);
     }
@@ -502,9 +605,15 @@ fn read_rp_id(rp: &[u8]) -> Result<&[u8], RequestError> {
     id.ok_or(RequestError::MissingParameter)
 }
 
+
+
+
+
 struct MakeCredentialExtensions<'a> {
     cred_protect: Option<CredentialProtection>,
     hmac_secret: bool,
+    #[cfg(feature = "hmac-secret-mc")]
+    hmac_secret_mc: Option<super::get_assertion::HmacSecretInput<'a>>,
     cred_blob: Option<&'a [u8]>,
 }
 
@@ -515,6 +624,8 @@ fn read_make_credential_extensions(
     let map_len = read_typed_map_len(&mut r)?;
     let mut protection = None;
     let mut hmac_secret = None;
+    #[cfg(feature = "hmac-secret-mc")]
+    let mut hmac_secret_mc = None;
     let mut cred_blob = None;
 
     for _ in 0..map_len {
@@ -527,6 +638,16 @@ fn read_make_credential_extensions(
                 CredentialProtection::from_ctap_value(read_typed_uint(&mut r)?)
                     .ok_or(RequestError::InvalidCbor)?,
             );
+        } else if key == b"hmac-secret-mc" && cfg!(feature = "hmac-secret-mc") {
+            #[cfg(feature = "hmac-secret-mc")]
+            {
+                if hmac_secret_mc.is_some() {
+                    return Err(RequestError::InvalidCbor);
+                }
+                hmac_secret_mc = Some(super::get_assertion::read_hmac_secret_input(&mut r)?);
+            }
+            #[cfg(not(feature = "hmac-secret-mc"))]
+            r.skip_value().ok_or(RequestError::InvalidCbor)?;
         } else if key == b"hmac-secret" && cfg!(feature = "hmac-secret") {
             if hmac_secret.is_some() {
                 return Err(RequestError::InvalidCbor);
@@ -542,12 +663,24 @@ fn read_make_credential_extensions(
         }
     }
 
+    #[cfg(feature = "hmac-secret-mc")]
+    if hmac_secret_mc.is_some() && hmac_secret != Some(true) {
+        return Err(RequestError::MissingParameter);
+    }
     Ok(MakeCredentialExtensions {
         cred_protect: protection,
         hmac_secret: hmac_secret == Some(true),
+        #[cfg(feature = "hmac-secret-mc")]
+        hmac_secret_mc,
         cred_blob,
     })
 }
+
+
+
+
+
+
 
 struct UserEntity<'a> {
     id: &'a [u8],

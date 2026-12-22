@@ -50,6 +50,21 @@ optional = true
 path = "../../crates/crypto/mldsa-native"
 optional = true
 
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+optional = true
+
 [dependencies.ra-hal]
 version = "=0.3.1"
 default-features = false
@@ -68,6 +83,44 @@ sce5-aes = ["fido-product"]
 flash-managed-keys = ["fido-product"]
 flash-managed-key-setup = ["flash-managed-keys"]
 hardware-wrapped-keys = ["flash-managed-keys", "sce5-aes", "manekey/key-wrap"]
+ap-root-contract-experimental = ["hardware-wrapped-keys", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-existing-core-experimental = ["ap-root-contract-experimental", "dep:embedded-alloc", "manekey/object-snapshot-no-large-stack"]
+ap-existing-product-experimental = ["ap-existing-core-experimental", "usb-ccid"]
+openpgp-existing-product-experimental = ["ap-existing-product-experimental", "manekey-platform-support/openpgp-ecc-only"]
+piv-existing-product-experimental = ["ap-existing-product-experimental", "manekey-platform-support/piv-only"]
+composite-existing-link-experimental = ["ap-existing-product-experimental", "manekey-platform-support/composite", "manekey-platform-support/openpgp-ecc-only", "manekey-platform-support/piv-only"]
+composite-sce-ap-link-experimental = ["composite-existing-link-experimental"]
+composite-mutation-link-only = ["composite-sce-ap-link-experimental"]
+composite-bootstrap-link-only = ["composite-mutation-link-only", "physical-up"]
+piv-mutation-link-only = ["piv-existing-product-experimental", "physical-up", "manekey/managed-key-heap-page"]
+openpgp-mutation-link-only = ["openpgp-existing-product-experimental", "physical-up", "manekey/managed-key-heap-page"]
+piv-cooperative-product-experimental = ["piv-existing-product-experimental", "dual-task", "dep:manekey-mbedtls-rsa", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core", "manekey/object-mailbox", "embassy-executor/executor-interrupt"]
+piv-cooperative-ap-only-experimental = ["piv-existing-product-experimental", "dep:manekey-mbedtls-rsa", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core", "manekey/object-mailbox", "embassy-executor/executor-interrupt", "embassy-time/generic-queue-8"]
+piv-ecc-ap-only-experimental = ["piv-existing-product-experimental", "manekey-platform-support/compose-piv", "manekey/managed-key-heap-page", "manekey/object-mailbox", "embassy-executor/executor-interrupt", "embassy-time/generic-queue-8"]
+openpgp-ecc-ap-only-experimental = ["openpgp-existing-product-experimental", "manekey-platform-support/compose-openpgp", "manekey/managed-key-heap-page", "manekey/object-mailbox", "embassy-executor/executor-interrupt", "embassy-time/generic-queue-8"]
+piv-ecc-ap-only-bootstrap-link-only = ["piv-ecc-ap-only-experimental", "piv-mutation-link-only", "manekey-platform-support/maintenance-usb"]
+openpgp-ecc-ap-only-bootstrap-link-only = ["openpgp-ecc-ap-only-experimental", "openpgp-mutation-link-only", "manekey-platform-support/maintenance-usb"]
+task-piv-product = ["piv-ecc-ap-only-bootstrap-link-only"]
+task-openpgp-product = ["openpgp-ecc-ap-only-bootstrap-link-only"]
+direct-card-link-only = []
+direct-piv-link-only = ["piv-ecc-ap-only-bootstrap-link-only", "direct-card-link-only"]
+direct-openpgp-link-only = ["openpgp-ecc-ap-only-bootstrap-link-only", "direct-card-link-only"]
+direct-piv-product = ["direct-piv-link-only"]
+direct-openpgp-product = ["direct-openpgp-link-only"]
+mpu-card-sizing-probe = ["mpu-usb-ccid", "small-message-buffers"]
+mpu-card-apdu-link-only = ["mpu-usb-ccid", "small-message-buffers"]
+mpu-card-only-link-only = ["mpu-card-apdu-link-only", "manekey/privileged-usb-ccid-only"]
+mpu-card-owner-link-only = ["mpu-card-only-link-only", "ap-existing-core-experimental", "physical-up", "manekey/managed-key-heap-page", "manekey/object-mailbox", "manekey-platform-support/maintenance-usb"]
+mpu-card-piv-link-only = ["mpu-card-owner-link-only", "manekey-platform-support/compose-piv"]
+mpu-card-openpgp-link-only = ["mpu-card-owner-link-only", "manekey-platform-support/compose-openpgp", "manekey-platform-support/openpgp-ecc-only"]
+mpu-card-piv-mutation-link-only = ["mpu-card-piv-link-only", "physical-up"]
+mpu-card-openpgp-mutation-link-only = ["mpu-card-openpgp-link-only", "physical-up"]
+mpu-card-runtime-probe = ["mpu-card-owner-link-only", "physical-up"]
+mpu-card-mailbox-link-only = ["mpu-card-owner-link-only", "manekey/arm-m-thread-once"]
+mpu-card-heap-7k-link-only = ["mpu-card-mailbox-link-only"]
+mpu-card-mailbox-physical-probe = ["mpu-card-heap-7k-link-only", "mpu-card-runtime-probe"]
+mpu-piv-product = ["mpu-card-mailbox-physical-probe", "mpu-card-piv-mutation-link-only"]
+mpu-openpgp-product = ["mpu-card-mailbox-physical-probe", "mpu-card-openpgp-mutation-link-only"]
 fido-product = ["dep:manekey", "sce5-runtime", "manekey/storage-page-1k", "manekey/embassy-usb-transport"]
 internal-uart = ["fido-product"]
 usb-ccid = ["fido-product", "usb-bulk-single-buffer"]
@@ -75,9 +128,27 @@ dual-task = ["fido-product"]
 physical-up = ["fido-product"]
 mldsa-native-experimental = ["fido-product", "manekey/trusted-boundary-ml-dsa-mldsa-native-experimental"]
 mpu-internal = ["fido-product"]
+mpu-fido-reserved-media-link-only = ["mpu-internal"]
+mpu-fido-coexist-product = ["mpu-fido-reserved-media-link-only", "mpu-usb-ccid", "physical-up", "hardware-wrapped-keys"]
 mpu-usb-hid = ["mpu-internal", "embassy-time/generic-queue-8"]
 mpu-usb-ccid = ["mpu-usb-hid", "dep:heapless", "manekey/arm-m-frontend", "manekey/privileged-usb-ccid"]
 usb-bulk-single-buffer = ["fido-product"]
+piv-sce-link-probe = ["sce5-runtime"]
+piv-sce-usb-link-probe = ["piv-sce-link-probe", "manekey/privileged-usb-ccid", "embassy-time/generic-queue-8"]
+piv-sce-ccid-only-link-probe = ["piv-sce-usb-link-probe", "manekey/privileged-usb-ccid-only"]
+piv-sce-usb-once-link-probe = ["piv-sce-usb-link-probe", "ap-code-media-layout-probe", "manekey-platform-support/object-media"]
+openpgp-sce-link-probe = ["sce5-runtime"]
+openpgp-sce-usb-link-probe = ["openpgp-sce-link-probe", "manekey/privileged-usb-ccid", "embassy-time/generic-queue-8"]
+openpgp-sce-ccid-only-link-probe = ["openpgp-sce-usb-link-probe", "manekey/privileged-usb-ccid-only"]
+openpgp-sce-usb-once-link-probe = ["openpgp-sce-ccid-only-link-probe", "ap-code-media-layout-probe", "manekey-platform-support/object-media"]
+openpgp-ecc-sce-usb-once-link-probe = ["openpgp-sce-usb-once-link-probe", "manekey/openpgp-curve25519", "manekey-platform-support/openpgp-ecc-only"]
+code-flash-mutation-link-only = []
+piv-sce-code-root-link-probe = ["piv-sce-usb-once-link-probe", "code-flash-mutation-link-only"]
+piv-cooperative-mailbox-link-probe = ["piv-sce-usb-once-link-probe", "dep:manekey-mbedtls-rsa", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core", "manekey/object-mailbox"]
+openpgp-ecc-code-root-link-probe = ["code-flash-mutation-link-only"]
+ap-code-media-layout-probe = []
+data-flash-readonly-probe = []
+data-flash-blank-check-experimental = ["data-flash-readonly-probe"]
 
 [profile.release]
 opt-level = "s"
@@ -125,6 +196,16 @@ branch = "main"
 name = "ra4m1_usb_fido"
 path = "src/bin/products/ra4m1_usb_fido.rs"
 required-features = ["fido-product"]
+
+[[bin]]
+name = "ra4m1_piv_ecc_ap_only"
+path = "src/bin/products/ra4m1_piv_cooperative.rs"
+required-features = ["piv-ecc-ap-only-experimental"]
+
+[[bin]]
+name = "ra4m1_openpgp_ecc_ap_only"
+path = "src/bin/products/ra4m1_piv_cooperative.rs"
+required-features = ["openpgp-ecc-ap-only-experimental"]
 
 [[bin]]
 name = "ra4m1_mpu_internal"

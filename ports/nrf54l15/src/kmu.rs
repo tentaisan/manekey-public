@@ -1,3 +1,7 @@
+
+
+
+
 use core::ptr;
 use embassy_nrf::pac::{KMU_S as KMU, RRAMC_S as RRAMC};
 use zeroize::{Zeroize, Zeroizing};
@@ -72,6 +76,7 @@ fn mutation(
         RRAMC.config().write_value(saved);
         result
     })
+    .map_err(|_| Error::Hardware)?
 }
 
 /// Requires exclusive KMU/RRAMC ownership and the linker-reserved Secure push area at 0x20000000.

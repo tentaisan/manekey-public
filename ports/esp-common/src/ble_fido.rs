@@ -1,3 +1,12 @@
+
+
+
+
+
+
+
+
+
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -49,6 +58,9 @@ fn profile_for_local_esp() -> FidoBleProfile {
 
 const CONNECTIONS_MAX: usize = 1;
 const L2CAP_CHANNELS_MAX: usize = 2;
+
+
+
 
 #[cfg(any(
     feature = "experimental-ml-dsa-fips204",
@@ -137,6 +149,11 @@ fn stored_ble_bond_to_trouble(bond: StoredBleBond) -> trouble_host::BondInformat
 pub fn start_ble_rtos(timg0: TIMG0<'static>, sw_interrupt: SW_INTERRUPT<'static>) {
     let timg0 = TimerGroup::new(timg0);
     let sw_int = SoftwareInterruptControl::new(sw_interrupt);
+    #[cfg(feature = "wroom-cooperative-flash")]
+    crate::flash_rendezvous::reserve_interrupts(
+        sw_int.software_interrupt2,
+        sw_int.software_interrupt3,
+    );
     esp_rtos::start(timg0.timer0, sw_int.software_interrupt0);
 }
 
@@ -503,7 +520,9 @@ where
     info!("starting encrypted FIDO BLE advertising");
 
     #[allow(unexpected_cfgs)]
-    let admission = BleBondAdmission::from_bonded_only(cfg!(feature = "ble-bonded-only"));
+    let admission = BleBondAdmission::from_bonded_only(
+        cfg!(feature = "ble-bonded-only") && !cfg!(feature = "experimental-ble-pairing-setup"),
+    );
     let _ = join(ble_runner(runner), async {
         loop {
             led.set_high();

@@ -1,4 +1,22 @@
-use crate::ctaphid::channel::MAX_REQUEST_SIZE;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 use crate::ctaphid::trusted::{TrustedBackend, TrustedResult};
 
 mod profile;
@@ -12,14 +30,24 @@ pub use framing::*;
 
 mod adapter;
 pub use adapter::*;
+mod keepalive_rate;
+pub use keepalive_rate::BleKeepaliveRate;
+mod arbitrated;
+pub use arbitrated::ArbitratedBle;
+pub mod bootstrap_gate;
 pub mod boundary_slots;
+
+
+
+
 
 /// Connection-local BLE framing and backend dispatch.
 pub struct BleFidoProtocol {
     assembler: BleFidoAssembler,
     pending: bool,
-    request: [u8; MAX_REQUEST_SIZE],
+    discard_continuations: bool,
 }
+
 
 pub struct BleFidoFrontend<T: TrustedBackend> {
     protocol: BleFidoProtocol,
@@ -27,13 +55,42 @@ pub struct BleFidoFrontend<T: TrustedBackend> {
 }
 
 impl BleFidoProtocol {
+
+
+    pub fn has_pending_transaction(&self) -> bool {
+        self.pending
+    }
+
+
+    pub fn handle_complete_cancel(
+        &mut self,
+        fragment: &[u8],
+        trusted: &mut impl TrustedBackend,
+    ) -> bool {
+        if fragment != [command::CANCEL, 0, 0] {
+            return false;
+        }
+        self.assembler.reset();
+        self.discard_continuations = false;
+        self.cancel_pending(trusted);
+        true
+    }
+
+    fn cancel_pending(&mut self, trusted: &mut impl TrustedBackend) {
+        if self.pending {
+            let _ = trusted.cancel();
+            self.pending = trusted.is_busy();
+        }
+    }
+
     pub const fn new(max_fragment_len: usize) -> Self {
         Self {
             assembler: BleFidoAssembler::new(max_fragment_len),
             pending: false,
-            request: [0; MAX_REQUEST_SIZE],
+            discard_continuations: false,
         }
     }
+
 
     pub fn handle_write_with_backend<const MAX_FRAGMENT: usize>(
         &mut self,
@@ -41,17 +98,67 @@ impl BleFidoProtocol {
         sink: &mut impl BleFidoFragmentSink,
         trusted: &mut impl TrustedBackend,
     ) -> Result<usize, BleFidoError> {
-        let Some(msg) = self.assembler.push_into(fragment, &mut self.request)? else {
+        self.handle_write_with_backend_limit::<MAX_FRAGMENT>(fragment, sink, trusted, MAX_FRAGMENT)
+    }
+
+
+    pub fn handle_write_with_backend_limit<const MAX_FRAGMENT: usize>(
+        &mut self,
+        fragment: &[u8],
+        sink: &mut impl BleFidoFragmentSink,
+        trusted: &mut impl TrustedBackend,
+        notification_len: usize,
+    ) -> Result<usize, BleFidoError> {
+        if !(CONTROL_POINT_LENGTH_MIN..=CONTROL_POINT_LENGTH_MAX).contains(&notification_len)
+            || notification_len > MAX_FRAGMENT
+        {
+            return Err(BleFidoError::InvalidMaxFragmentLen);
+        }
+        if self.discard_continuations && !fragment.is_empty() && fragment[0] & 0x80 == 0 {
+            return Ok(0);
+        }
+        self.discard_continuations = false;
+        let assembled = self.assembler.push(fragment);
+        let Some(msg) = (match assembled {
+            Err(BleFidoError::InvalidLen) => {
+                self.discard_continuations = true;
+                return encode_error::<MAX_FRAGMENT>(error_code::INVALID_LEN, sink);
+            }
+            other => other?,
+        }) else {
             return Ok(0);
         };
-        self.handle_message::<MAX_FRAGMENT>(msg.cmd, msg.len, sink, trusted)
+        Self::handle_message::<MAX_FRAGMENT>(
+            &mut self.pending,
+            msg.cmd,
+            msg.data,
+            sink,
+            trusted,
+            notification_len,
+        )
     }
+
 
     pub fn poll_with_backend<const MAX_FRAGMENT: usize>(
         &mut self,
         sink: &mut impl BleFidoFragmentSink,
         trusted: &mut impl TrustedBackend,
     ) -> Result<usize, BleFidoError> {
+        self.poll_with_backend_limit::<MAX_FRAGMENT>(sink, trusted, MAX_FRAGMENT)
+    }
+
+
+    pub fn poll_with_backend_limit<const MAX_FRAGMENT: usize>(
+        &mut self,
+        sink: &mut impl BleFidoFragmentSink,
+        trusted: &mut impl TrustedBackend,
+        notification_len: usize,
+    ) -> Result<usize, BleFidoError> {
+        if !(CONTROL_POINT_LENGTH_MIN..=CONTROL_POINT_LENGTH_MAX).contains(&notification_len)
+            || notification_len > MAX_FRAGMENT
+        {
+            return Err(BleFidoError::InvalidMaxFragmentLen);
+        }
         if !self.pending {
             return Ok(0);
         }
@@ -59,10 +166,10 @@ impl BleFidoProtocol {
         match trusted.poll() {
             Some(TrustedResult::Response(data)) => {
                 self.pending = false;
-                encode_fragments::<MAX_FRAGMENT>(command::MSG, data, MAX_FRAGMENT, sink)
+                encode_fragments::<MAX_FRAGMENT>(command::MSG, data, notification_len, sink)
             }
             Some(TrustedResult::UserPresencePending) => {
-                encode_keepalive::<MAX_FRAGMENT>(MAX_FRAGMENT, sink)
+                encode_keepalive::<MAX_FRAGMENT>(notification_len, sink)
             }
             Some(TrustedResult::Busy) => encode_error::<MAX_FRAGMENT>(error_code::BUSY, sink),
             Some(TrustedResult::InvalidRequest) => {
@@ -70,6 +177,9 @@ impl BleFidoProtocol {
                 encode_error::<MAX_FRAGMENT>(error_code::INVALID_LEN, sink)
             }
             None => {
+
+
+
                 if !trusted.is_busy() {
                     self.pending = false;
                 }
@@ -78,14 +188,26 @@ impl BleFidoProtocol {
         }
     }
 
+
     /// Clears connection state and requests cancellation; deferred completion requires polling.
     pub fn disconnect_with_backend(&mut self, trusted: &mut impl TrustedBackend) {
         self.assembler.reset();
+        self.discard_continuations = false;
         if self.pending {
             let _ = trusted.cancel();
             self.pending = false;
         }
     }
+
+
+
+    pub fn disconnect_local_if_idle(&mut self) -> bool {
+        if self.pending { return false; }
+        self.assembler.reset();
+        self.discard_continuations = false;
+        true
+    }
+
 
     pub fn settle_disconnected_backend(&mut self, trusted: &mut impl TrustedBackend) -> bool {
         if trusted.is_busy() {
@@ -95,30 +217,28 @@ impl BleFidoProtocol {
     }
 
     fn handle_message<const MAX_FRAGMENT: usize>(
-        &mut self,
+        pending: &mut bool,
         cmd: u8,
-        len: usize,
+        request: &[u8],
         sink: &mut impl BleFidoFragmentSink,
         trusted: &mut impl TrustedBackend,
+        notification_len: usize,
     ) -> Result<usize, BleFidoError> {
         match cmd {
-            command::PING => encode_fragments::<MAX_FRAGMENT>(
-                command::PING,
-                &self.request[..len],
-                MAX_FRAGMENT,
-                sink,
-            ),
+            command::PING => {
+                encode_fragments::<MAX_FRAGMENT>(command::PING, request, notification_len, sink)
+            }
             command::MSG => {
-                if trusted.is_busy() || self.pending {
+                if trusted.is_busy() || *pending {
                     return encode_error::<MAX_FRAGMENT>(error_code::BUSY, sink);
                 }
-                match trusted.submit_cbor(&self.request[..len]) {
+                match trusted.submit_cbor(request) {
                     TrustedResult::Response(data) => {
-                        encode_fragments::<MAX_FRAGMENT>(command::MSG, data, MAX_FRAGMENT, sink)
+                        encode_fragments::<MAX_FRAGMENT>(command::MSG, data, notification_len, sink)
                     }
                     TrustedResult::UserPresencePending => {
-                        self.pending = true;
-                        encode_keepalive::<MAX_FRAGMENT>(MAX_FRAGMENT, sink)
+                        *pending = true;
+                        encode_keepalive::<MAX_FRAGMENT>(notification_len, sink)
                     }
                     TrustedResult::Busy => encode_error::<MAX_FRAGMENT>(error_code::BUSY, sink),
                     TrustedResult::InvalidRequest => {
@@ -127,12 +247,12 @@ impl BleFidoProtocol {
                 }
             }
             command::CANCEL => {
-                if len != 0 {
+                if !request.is_empty() {
                     return encode_error::<MAX_FRAGMENT>(error_code::INVALID_LEN, sink);
                 }
-                if self.pending {
+                if *pending {
                     let _ = trusted.cancel();
-                    self.pending = trusted.is_busy();
+                    *pending = trusted.is_busy();
                 }
 
                 Ok(0)
@@ -166,6 +286,8 @@ impl<T: TrustedBackend> BleFidoFrontend<T> {
         self.protocol
             .poll_with_backend::<MAX_FRAGMENT>(sink, &mut self.trusted)
     }
+
+
 
     pub fn settle_disconnected_backend(&mut self) -> bool {
         self.protocol.settle_disconnected_backend(&mut self.trusted)

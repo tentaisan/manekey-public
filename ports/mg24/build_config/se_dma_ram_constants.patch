@@ -1,0 +1,5 @@
+--- a/sl_se_manager_key_handling.c
++++ b/sl_se_manager_key_handling.c
+@@ -673,1 +673,1 @@
+-static const uint32_t default_auth_data[2] = { 0 };
++static uint32_t default_auth_data[2] = { 0 };

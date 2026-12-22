@@ -51,3 +51,10 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+XIAO and Nano R4 support separate FIDO, PIV and OpenPGP Card profiles in
+Direct, Task and experimental MPU configurations. Select the USB FIDO
+entry for Direct FIDO, the ECC AP-only binaries for Task card profiles,
+and `ra4m1_mpu_internal` for MPU profiles. Use the matching board layout.

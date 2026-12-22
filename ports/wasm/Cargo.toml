@@ -16,8 +16,24 @@ readme = false
 crate-type = ["cdylib"]
 doctest = false
 
+[dependencies]
+linked_list_allocator = "0.10"
+
 [dependencies.manekey]
 path = "../.."
+default-features = false
+features = ["experimental-large-message-buffers", "experimental-ml-dsa-rustcrypto", "host-signature-buffers", "portable-signatures", "openpgp-curve25519"]
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+features = ["composite", "compose-piv", "compose-openpgp", "boxed-ap-owner", "piv-media", "openpgp-ecc-media"]
+
+[dependencies.manekey-rustcrypto]
+path = "../../crates/crypto/rustcrypto"
+features = ["piv-p384"]
+
+[dependencies.zeroize]
+version = "1"
 default-features = false
 
 [profile.release]

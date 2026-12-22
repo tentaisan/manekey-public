@@ -21,6 +21,12 @@ const CH32_PIN_SLOT_COUNT: usize = 2;
 #[cfg(feature = "client-pin-flash")]
 const CH32_PIN_SLOT_SIZE: usize = COMPACT_PIN_UV_AUTH_SLOT_SIZE;
 
+
+
+
+
+
+
 #[cfg(not(feature = "flash-storage"))]
 /// One committed image only; no power-loss durability.
 pub struct TinyVolatileStorage {
@@ -104,6 +110,83 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
         Self { _private: () }
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     fn page_offset(page: usize) -> Result<u32, StorageError> {
         Self::STORAGE_REGION
             .page_offset_for_len(page, CH32_STORAGE_PAGE_SIZE)
@@ -119,6 +202,8 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
         if !Self::contains_storage_range(offset, buf.len()) {
             return Err(StorageError::ReadFailed);
         }
+
+
 
         let source = unsafe {
             core::slice::from_raw_parts(
@@ -235,6 +320,7 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
         critical_section::with(|_| Self::erase_256_ram(offset))
     }
 
+
     #[unsafe(link_section = ".data.flash")]
     #[inline(never)]
     fn erase_256_ram(offset: u32) -> Result<(), StorageError> {
@@ -244,6 +330,9 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
         Self::unlock();
         fence(Ordering::SeqCst);
 
+
+
+
         hal::pac::FLASH.ctlr().modify(|w| w.set_page_er(true));
         hal::pac::FLASH.addr().write(|w| w.set_far(address));
         fence(Ordering::SeqCst);
@@ -252,11 +341,15 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
         hal::pac::FLASH.ctlr().modify(|w| w.set_page_er(false));
         Self::clear_errors();
 
+
         Self::lock();
         result
     }
 
     fn write_256(offset: u32, chunk: &[u8]) -> Result<(), StorageError> {
+
+
+
         critical_section::with(|_| {
             let result = Self::write_256_ram(offset, chunk);
             hal::pac::FLASH.ctlr().modify(|w| w.set_page_pg(false));
@@ -265,6 +358,20 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
             result
         })
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     #[unsafe(link_section = ".data.flash")]
     #[inline(never)]
@@ -280,6 +387,7 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
         hal::pac::FLASH.ctlr().modify(|w| w.set_page_pg(true));
         let mut current = address;
         for word in chunk.chunks_exact(4) {
+
             unsafe {
                 write_volatile(
                     current as *mut u32,
@@ -295,6 +403,9 @@ impl<const BASE: usize> Ch32FlashRegion<BASE> {
         Self::wait_ready()
     }
 }
+
+#[cfg(feature = "card-ccid")]
+pub mod card;
 
 #[cfg(feature = "flash-storage")]
 impl<const BASE: usize> StorageBackend for Ch32FlashRegion<BASE> {
@@ -316,6 +427,7 @@ impl<const BASE: usize> StorageBackend for Ch32FlashRegion<BASE> {
     ) -> Result<(), StorageError> {
         let offset = Self::page_offset(page).map_err(|_| StorageError::WriteFailed)?;
 
+
         let mut committed_header = [0u8; 256];
         committed_header.copy_from_slice(&buf[..256]);
         mark_storage_page_committed(&mut committed_header)?;
@@ -329,6 +441,8 @@ impl<const BASE: usize> StorageBackend for Ch32FlashRegion<BASE> {
             return Err(StorageError::WriteFailed);
         }
 
+
+
         Ok(())
     }
 
@@ -339,6 +453,13 @@ impl<const BASE: usize> StorageBackend for Ch32FlashRegion<BASE> {
         )
     }
 }
+
+
+
+
+
+
+
 
 #[cfg(feature = "client-pin-flash")]
 /// Two CRC/sequence slots, not wear leveling; caller reserves their erase units exclusively.

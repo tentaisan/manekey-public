@@ -22,6 +22,15 @@ dependencies = [
  "cipher 0.5.2",
  "cpubits",
  "cpufeatures 0.3.0",
+ "zeroize",
+]
+
+[[package]]
+name = "aes-kw"
+version = "0.3.1"
+dependencies = [
+ "aes 0.9.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -65,6 +74,12 @@ name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
+
+[[package]]
+name = "base64ct"
+version = "1.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bitfield"
@@ -545,7 +560,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a69dedd701da44b0536442edf09c81a64b0ab97a7a4a5e3d1971f00027cbc63d"
 dependencies = [
  "const-oid 0.10.2",
+ "der_derive",
+ "flagset",
  "zeroize",
+]
+
+[[package]]
+name = "der_derive"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59600e2c2d636fde9b65e99cc6445ac770c63d3628195ff39932b8d6d7409903"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1269,9 +1297,12 @@ dependencies = [
  "heapless 0.9.3",
  "log",
  "manekey",
+ "manekey-mbedtls-rsa",
+ "manekey-platform-support",
  "nb 1.1.0",
  "static_cell",
  "trouble-host",
+ "zeroize",
 ]
 
 [[package]]
@@ -1385,6 +1416,12 @@ dependencies = [
  "sha3",
  "zeroize",
 ]
+
+[[package]]
+name = "flagset"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7ac824320a75a52197e8f2d787f6a38b6718bb6897a35142d749af3c0e8f4fe"
 
 [[package]]
 name = "fnv"
@@ -1790,8 +1827,10 @@ name = "manekey"
 version = "0.1.0"
 dependencies = [
  "aes 0.9.2",
+ "aes-kw",
  "cbc",
  "cortex-m",
+ "der 0.8.1",
  "embassy-futures",
  "embassy-sync 0.8.0",
  "embassy-time",
@@ -1807,18 +1846,41 @@ dependencies = [
  "sha2 0.11.0",
  "subtle",
  "trusted-boundary",
+ "x509-cert",
  "zeroize",
 ]
 
 [[package]]
 name = "manekey-interconnect"
 version = "0.1.0"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
+name = "manekey-mbedtls-rsa"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "manekey",
+ "sha2 0.11.0",
+ "zeroize",
+]
 
 [[package]]
 name = "manekey-mldsa-native"
 version = "0.0.0"
 dependencies = [
  "cc",
+ "zeroize",
+]
+
+[[package]]
+name = "manekey-platform-support"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync 0.8.0",
+ "manekey",
  "zeroize",
 ]
 
@@ -2420,6 +2482,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "spki"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d9efca8738c78ee9484207732f728b1ef517bbb1833d6fc0879ca898a522f6f"
+dependencies = [
+ "base64ct",
+ "der 0.8.1",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2857,6 +2929,17 @@ dependencies = [
  "ff 0.14.0",
  "group 0.14.0",
  "hybrid-array",
+]
+
+[[package]]
+name = "x509-cert"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "105ef4642d9cb137ef83d623d0e4bf08b8adf69e9918ca904a174adb6d3d038b"
+dependencies = [
+ "const-oid 0.10.2",
+ "der 0.8.1",
+ "spki",
 ]
 
 [[package]]

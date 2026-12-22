@@ -10,8 +10,8 @@ autobenches = false
 readme = false
 
 [workspace]
-exclude = ["ports/ch32v203", "ports/esp32", "ports/esp32c3", "ports/esp32c5", "ports/esp32c6", "ports/esp32s3", "ports/esp32s2", "ports/nrf52840", "ports/nrf54l15", "ports/stm32u575", "ports/stm32f411", "ports/ra4m1", "ports/linux-uhid", "ports/wasm"]
-members = ["crates/crypto/fips204-scratch", "crates/crypto/mldsa-native", "crates/interconnect", "crates/peripherals/samd11-bridge", "crates/trusted-boundary", "ports/rp"]
+exclude = ["vendor/aes-kw", "ports/ch32v203", "ports/esp32", "ports/esp32c3", "ports/esp32c5", "ports/esp32c6", "ports/esp32h2", "ports/esp32c2", "ports/esp32s3", "ports/esp32s2", "ports/nrf52840", "ports/nrf54l15", "ports/mg24", "ports/stm32u575", "ports/stm32f411", "ports/ra4m1", "ports/linux-uhid", "ports/wasm", "ports/samd21", "ports/ch32v305", "ports/ch32x035", "ports/ch582m", "ports/stm32f103", "ports/nrf52832"]
+members = ["crates/crypto/fips204-scratch", "crates/crypto/mldsa-native", "crates/host-runtime", "crates/crypto/rustcrypto", "crates/crypto/rustcrypto/signatures", "crates/crypto/openssl", "crates/crypto/mbedtls-rsa", "crates/interconnect", "crates/peripherals/samd11-bridge", "crates/peripherals/atecc608", "crates/platform-support", "crates/peripherals/atecc608/i2c", "crates/trusted-boundary", "ports/rp", "ports/mcxn947"]
 resolver = "3"
 
 [lib]
@@ -21,12 +21,17 @@ doctest = false
 [dependencies]
 portable-atomic = "1"
 
+[dependencies.der]
+version = "0.8"
+default-features = false
+
 [dependencies.aes]
 version = "0.9"
 default-features = false
 
 [dependencies.aes-kw]
 version = "0.3.1"
+path = "vendor/aes-kw"
 default-features = false
 optional = true
 
@@ -60,10 +65,32 @@ version = "0.14"
 default-features = false
 features = ["ecdsa", "arithmetic", "ecdh"]
 
+[dependencies.ecdsa]
+version = "0.17"
+default-features = false
+features = ["algorithm"]
+optional = true
+
+[dependencies.ed25519-dalek]
+version = "=3.0.0"
+default-features = false
+features = ["zeroize"]
+optional = true
+
+[dependencies.x25519-dalek]
+version = "=3.0.0"
+default-features = false
+features = ["static_secrets", "zeroize"]
+optional = true
+
 [dependencies.ml-dsa]
 version = "0.1.1"
 default-features = false
 features = ["zeroize"]
+optional = true
+
+[dependencies.manekey-rustcrypto-signatures]
+path = "crates/crypto/rustcrypto/signatures"
 optional = true
 
 [dependencies.fips204]
@@ -105,6 +132,11 @@ path = "crates/peripherals/samd11-bridge"
 version = "0.9"
 default-features = false
 
+[dependencies.x509-cert]
+version = "=0.3.0"
+default-features = false
+optional = true
+
 [dependencies.embassy-usb]
 git = "https://github.com/embassy-rs/embassy"
 branch = "main"
@@ -135,14 +167,61 @@ optional = true
 [features]
 default = ["chip-rp2040", "up-gpio15", "key-storage-flash", "defmt-log"]
 defmt-log = ["dep:defmt"]
-std = []
+std = ["zeroize/alloc"]
+portable-signatures = ["dep:manekey-rustcrypto-signatures"]
+host-signature-buffers = []
+experimental-piv-pqc = []
+object-mailbox = []
+object-pages-compact-experimental = ["object-mailbox"]
+object-journal-heap-scratch = ["object-snapshot-heap"]
+managed-key-heap-page = ["object-snapshot-heap"]
+piv-p256 = ["dep:x509-cert"]
+piv-no-certificate-import = []
+piv-external-admin-aes = ["piv-p256"]
+piv-p384-experimental = ["piv-p256"]
+p256-external-point = []
+p256-external-sign = []
+p256-compact-card-provider = []
+p256-scalar-signing = ["dep:ecdsa"]
+card-external-sha256 = []
+sha2-zeroize = ["sha2/zeroize"]
+object-transactions = ["zeroize/alloc"]
+object-backend-alloc = []
+critical-section-atomics = ["portable-atomic/critical-section"]
+boundary-lease = ["dep:critical-section"]
+object-snapshot-heap = ["object-backend-alloc", "zeroize/alloc"]
+object-snapshot-no-large-stack = ["object-snapshot-heap"]
+object-snapshot-wrapped-owned-load-experimental = ["object-snapshot-heap", "key-wrap"]
+object-snapshot-small-bank-stack-publish = ["object-snapshot-heap", "key-wrap"]
+object-snapshot-prepare-inline = []
+object-snapshot-interrupt-experimental = ["object-snapshot-heap", "dep:critical-section"]
+object-snapshot-all-heap = ["object-snapshot-heap"]
+pin-journal-transient-heap = ["zeroize/alloc"]
+openpgp-software = ["object-transactions"]
+restartable-rsa-keygen = []
+restartable-rsa-private = []
+openpgp-restartable-apdu = ["openpgp-software", "restartable-rsa-keygen", "restartable-rsa-private"]
+piv-restartable-apdu = ["piv-p256", "restartable-rsa-keygen", "restartable-rsa-private"]
+openpgp-restartable-embedded-experimental = ["openpgp-restartable-apdu"]
+piv-restartable-embedded-experimental = ["piv-restartable-apdu"]
+openpgp-curve25519 = ["openpgp-software", "dep:ed25519-dalek", "dep:x25519-dalek"]
+persistent-puat-experimental = []
 usb-device-transport = ["dep:usb-device"]
 embassy-usb-transport = ["dep:embassy-usb"]
+direct-ccid-wire = ["embassy-usb-transport", "dep:embassy-time"]
 privileged-usb-pump = ["embassy-usb-transport", "dep:embassy-time", "dep:embassy-futures", "dep:static_cell", "dep:critical-section"]
+privileged-usb-setup-experimental = ["privileged-usb-pump"]
 arm-m-frontend = []
 arm-m-thread-once = []
 arm-m-maintenance = []
 privileged-usb-ccid = ["privileged-usb-pump", "arm-m-frontend"]
+privileged-usb-ccid-high-speed = ["privileged-usb-ccid"]
+privileged-usb-ccid-only = ["privileged-usb-ccid"]
+privileged-usb-compact-future-probe = ["privileged-usb-ccid"]
+privileged-usb-ccid-tracking-experimental = ["privileged-usb-ccid"]
+privileged-ccid-owner-experimental = ["privileged-usb-ccid"]
+privileged-ccid-owner-host-test = ["privileged-ccid-owner-experimental", "std"]
+privileged-usb-ccid-tracking-host-test = ["privileged-usb-ccid-tracking-experimental", "embassy-time/mock-driver", "embassy-time/generic-queue-16", "key-wrap", "object-snapshot-heap"]
 privileged-ble-frontend = ["privileged-usb-ccid"]
 chip-rp2040 = ["embassy-usb-transport", "portable-atomic/critical-section"]
 chip-rp235xa = ["embassy-usb-transport", "portable-atomic/critical-section"]
@@ -156,13 +235,17 @@ key-storage-derived = []
 pin-storage-flash = []
 pin-storage-volatile = []
 storage-page-1k = []
+storage-page-512 = []
+storage-current-only = []
 uv-always-verified = []
 hmac-secret = []
+hmac-secret-mc = ["hmac-secret"]
 experimental-ml-dsa-algorithm = []
 experimental-ml-dsa-rustcrypto = ["experimental-ml-dsa-algorithm", "dep:ml-dsa"]
 experimental-ml-dsa-fips204 = ["experimental-ml-dsa-algorithm", "dep:fips204"]
 experimental-ml-dsa-fips204-scratch = ["experimental-ml-dsa-algorithm", "dep:manekey-fips204-scratch"]
 experimental-ml-dsa-mldsa-native = ["experimental-ml-dsa-algorithm", "dep:manekey-mldsa-native"]
+experimental-ml-dsa-native-heap-scratch = ["experimental-ml-dsa-mldsa-native", "manekey-mldsa-native/heap-scratch"]
 experimental-ml-dsa = ["experimental-ml-dsa-rustcrypto"]
 experimental-ml-dsa-alloc = ["experimental-ml-dsa-rustcrypto", "ml-dsa/alloc", "dep:embedded-alloc"]
 experimental-ml-dsa-pkcs8 = ["experimental-ml-dsa-alloc", "ml-dsa/pkcs8"]
@@ -174,11 +257,18 @@ trusted-boundary-ml-dsa-fips204-experimental = ["experimental-large-message-buff
 trusted-boundary-ml-dsa-mldsa-native-experimental = ["experimental-large-message-buffers", "experimental-ml-dsa-mldsa-native"]
 cred-blob = []
 ctap2-no-client-pin = []
+ctap2-no-resident-key = []
+ctap2-no-credential-management = []
+ctap1-disabled = []
 ctaphid-small-message-buffers = []
+ctap-outlined-handlers = []
 experimental-large-message-buffers = ["trusted-boundary/large-response"]
-key-wrap = ["dep:aes-kw"]
+key-wrap = ["dep:aes-kw", "aes/zeroize"]
 trusted-no-private-request-copy = []
 trustzone-secure-layout = []
+trustzone-card-layout = []
+trustzone-composite-layout = []
+trustzone-composite-ble-layout = ["trustzone-composite-layout"]
 rp2350-managed-flash-layout = []
 trustzone-nonsecure-image = []
 trustzone-handoff = ["trustzone-secure-layout"]
@@ -186,6 +276,7 @@ dual-core-transport = []
 single-core-task-transport = []
 dual-core-core0-flash-service = ["dual-core-transport"]
 riscv-ecall-backend = []
+riscv-ecall-small-buffers = ["riscv-ecall-backend", "ctaphid-small-message-buffers"]
 riscv-pmp-event-mailbox = []
 riscv-rp2350-hal = []
 

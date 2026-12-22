@@ -1,3 +1,4 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 #![allow(unused)]
 
 use core::{mem, ptr, slice};
@@ -66,7 +67,10 @@ pub(crate) fn round_up(x: u32, a: u32) -> u32 {
     (x + (a - 1)) & !(a - 1)
 }
 
-pub(crate) async fn try_until(mut func: impl AsyncFnMut() -> bool, duration: Duration) -> crate::Result<()> {
+pub(crate) async fn try_until(
+    mut func: impl AsyncFnMut() -> bool,
+    duration: Duration,
+) -> crate::Result<()> {
     let tick = Duration::from_millis(1);
     let mut ticker = Ticker::every(tick);
     let ticks = duration.as_ticks() / tick.as_ticks();

@@ -1,0 +1,121 @@
+[package]
+name = "manekey-nrf52832"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+build = "build.rs"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[workspace]
+
+[dependencies]
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+critical-section = "1"
+
+[dependencies.nrf52832-pac]
+version = "0.12"
+features = ["rt"]
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+optional = true
+
+[dependencies.static_cell]
+version = "2"
+optional = true
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+features = ["object-media"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+
+[dependencies.nrf-softdevice]
+version = "=0.1.0"
+features = ["nrf52832", "s132", "ble-peripheral", "ble-gatt-server", "ble-sec", "critical-section-impl"]
+optional = true
+
+[dependencies.embassy-futures]
+version = "0.1"
+optional = true
+
+[dependencies.heapless]
+version = "0.8"
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[target."cfg(not(target_arch = \"arm\"))"]
+
+[target."cfg(target_arch = \"arm\")".dependencies.cortex-m]
+version = "0.7"
+
+[features]
+direct-critical-section = ["cortex-m/critical-section-single-core"]
+fido-core = ["dep:manekey", "dep:static_cell"]
+composite-3ap = ["fido-core", "dep:manekey-platform-support", "manekey-platform-support/composite-media", "manekey-platform-support/openpgp-ecc-media", "manekey/object-snapshot-all-heap", "manekey/object-journal-heap-scratch", "manekey/managed-key-heap-page", "manekey/pin-journal-transient-heap"]
+single-apdu-owner-probe = ["composite-3ap", "manekey-platform-support/boxed-ap-owner", "manekey-platform-support/compose-piv", "manekey-platform-support/compose-openpgp"]
+ble-piv-only-card-probe = ["single-apdu-owner-probe", "ble-bond-journal-probe", "ble-two-state-probe"]
+ble-openpgp-only-card-probe = ["single-apdu-owner-probe", "ble-bond-journal-probe", "ble-two-state-probe"]
+ble-piv-only-physical-candidate = ["ble-piv-only-card-probe", "ble-physical-up-probe", "manekey/trusted-no-private-request-copy", "manekey/ctap-outlined-handlers"]
+ble-openpgp-only-physical-candidate = ["ble-openpgp-only-card-probe", "ble-physical-up-probe", "manekey/trusted-no-private-request-copy", "manekey/ctap-outlined-handlers", "manekey/object-snapshot-wrapped-owned-load-experimental"]
+composite-uart-candidate = ["composite-3ap", "dep:embedded-alloc"]
+composite-setup-candidate = ["composite-3ap", "dep:embedded-alloc", "manekey-platform-support/composite-batch-maintenance"]
+experimental-ble-fido = ["fido-core", "dep:nrf-softdevice", "dep:embassy-futures", "dep:heapless"]
+ble-fido-1k = ["manekey/storage-page-1k"]
+ble-qualification-window = ["experimental-ble-fido"]
+ble-unbounded-physical-candidate = ["ble-physical-up-probe", "ble-two-state-probe", "ble-bond-journal-probe", "manekey/trusted-no-private-request-copy", "manekey/ctap-outlined-handlers", "manekey/ctaphid-small-message-buffers"]
+ble-physical-up-probe = ["experimental-ble-fido"]
+ble-sync-flash-probe = ["experimental-ble-fido", "dep:manekey-platform-support"]
+ble-persistent-fido-probe = ["ble-sync-flash-probe"]
+ble-volatile-bond-probe = ["experimental-ble-fido"]
+ble-persistent-bond-probe = ["ble-persistent-fido-probe", "ble-volatile-bond-probe"]
+ble-single-journal-probe = ["ble-persistent-bond-probe", "ble-qualification-window", "manekey-platform-support/fido-media"]
+ble-single-two-state-probe = ["experimental-ble-fido", "nrf-softdevice/two-connection-states"]
+ble-single-unbounded-physical-candidate = ["ble-single-journal-probe", "ble-single-two-state-probe", "ble-fido-1k", "ble-physical-up-probe"]
+ble-3ap-media-probe = ["ble-persistent-bond-probe"]
+ble-uart-fido-probe = ["ble-persistent-bond-probe"]
+ble-uart-3ap-probe = ["ble-uart-fido-probe", "ble-3ap-media-probe", "composite-3ap", "dep:embedded-alloc"]
+ble-bond-journal-probe = ["ble-uart-3ap-probe", "ble-qualification-window", "manekey-platform-support/fido-media"]
+ble-event-pump-core = ["ble-qualification-window", "nrf-softdevice/bounded-ble-event-poll", "dep:embedded-alloc"]
+ble-inline-event-pump-probe = ["ble-uart-3ap-probe", "ble-event-pump-core"]
+ble-single-event-pump-probe = ["ble-single-unbounded-physical-candidate", "ble-event-pump-core"]
+ble-two-state-probe = ["ble-inline-event-pump-probe", "nrf-softdevice/two-connection-states"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[patch.crates-io.nrf-softdevice]
+path = "vendor/nrf-softdevice"
+
+[[bin]]
+name = "hy0020_ble_fido"
+path = "src/bin/hy0020_ble_fido.rs"
+required-features = ["experimental-ble-fido"]
+
+[[bin]]
+name = "hy0020_composite_uart"
+path = "src/bin/hy0020_composite_uart.rs"
+required-features = ["composite-uart-candidate"]
+
+[[bin]]
+name = "hy0020_composite_setup"
+path = "src/bin/hy0020_composite_setup.rs"
+required-features = ["composite-setup-candidate"]

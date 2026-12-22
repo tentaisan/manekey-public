@@ -12,7 +12,6 @@ use crate::{D, Q};
 
 
 
-
 pub(crate) fn power2round<const K: usize>(r: &[R; K]) -> ([R; K], [R; K]) {
     // 1: r+ ← r mod q
     // 2: r0 ← r+ mod±2^d
@@ -20,12 +19,16 @@ pub(crate) fn power2round<const K: usize>(r: &[R; K]) -> ([R; K], [R; K]) {
 
     // Check input ranges
     debug_assert!(
-        r.iter().flat_map(|row| row.0).all(|element| (0..Q).contains(&element)),
+        r.iter()
+            .flat_map(|row| row.0)
+            .all(|element| (0..Q).contains(&element)),
         "power2round input"
     );
 
     let r_1: [R; K] = core::array::from_fn(|k| {
-        R(core::array::from_fn(|n| (r[k].0[n] + (1 << (D - 1)) - 1) >> D))
+        R(core::array::from_fn(|n| {
+            (r[k].0[n] + (1 << (D - 1)) - 1) >> D
+        }))
     });
 
     let r_0: [R; K] =
@@ -47,7 +50,6 @@ pub(crate) fn power2round<const K: usize>(r: &[R; K]) -> ([R; K], [R; K]) {
 
     (r_1, r_0)
 }
-
 
 
 
@@ -91,11 +93,14 @@ pub(crate) fn decompose(gamma2: i32, r: Zq) -> (Zq, Zq) {
     let xr0 = xr0 - ((((Q - 1) / 2 - xr0) >> 31) & Q);
 
     // Reconstruct/validate outputs
-    debug_assert_eq!(r.rem_euclid(Q), (xr1 * 2 * gamma2 + xr0).rem_euclid(Q), "Alg 36: fails");
+    debug_assert_eq!(
+        r.rem_euclid(Q),
+        (xr1 * 2 * gamma2 + xr0).rem_euclid(Q),
+        "Alg 36: fails"
+    );
 
     (xr1, xr0)
 }
-
 
 
 
@@ -116,7 +121,6 @@ pub(crate) fn high_bits(gamma2: i32, r: Zq) -> Zq {
 
 
 
-
 pub(crate) fn low_bits(gamma2: i32, r: Zq) -> Zq {
     //
     // 1: (r1, r0) ← Decompose(r)
@@ -125,7 +129,6 @@ pub(crate) fn low_bits(gamma2: i32, r: Zq) -> Zq {
     // 2: return r0
     r0
 }
-
 
 
 
@@ -143,7 +146,6 @@ pub(crate) fn make_hint(gamma2: i32, z: Zq, r: Zq) -> bool {
     // 3: return [[r1 != v1]]
     r1 != v1
 }
-
 
 
 

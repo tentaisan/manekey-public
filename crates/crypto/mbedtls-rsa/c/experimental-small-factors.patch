@@ -1,0 +1,21 @@
+--- a/library/bignum.c
++++ b/library/bignum.c
+@@ -2146,5 +2146,18 @@
+ }
+ 
++/* Experimental internal API. X must be initialized and positive, with a
++ * value >= 2 and allocated limbs. Returns 0 if further tests are needed,
++ * 1 if certainly prime, MBEDTLS_ERR_MPI_NOT_ACCEPTABLE if certainly
++ * non-prime, or another negative MPI error. This preserves the underlying
++ * sieve's behavior, including its rejection of 2. Timing and the selected
++ * sieve implementation can reveal information about X. */
++int manekey_mpi_check_small_factors(const mbedtls_mpi *X);
++
++int manekey_mpi_check_small_factors(const mbedtls_mpi *X)
++{
++    return mpi_check_small_factors(X);
++}
++
+ /*
+  * Miller-Rabin pseudo-primality test  (HAC 4.24)
+  */

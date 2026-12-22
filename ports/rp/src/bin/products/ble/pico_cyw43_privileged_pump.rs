@@ -1,3 +1,4 @@
+
 use super::BleIrqs as Irqs;
 use core::cell::RefCell;
 use embassy_futures::join::join;
@@ -10,6 +11,7 @@ use manekey::transport::ble::{
 use manekey_rp::platform::rp::storage::SharedRpFlash;
 use static_cell::StaticCell;
 use trouble_host::prelude::*;
+
 
 include!("pico_cyw43_ble_common.rs");
 
@@ -24,6 +26,33 @@ static SLOTS: Mutex<CriticalSectionRawMutex, RefCell<BleBoundarySlots<8, 20>>> =
     Mutex::new(RefCell::new(BleBoundarySlots::new()));
 static EXECUTOR: StaticCell<embassy_executor::raw::Executor> = StaticCell::new();
 static mut EXECUTOR_PTR: *const embassy_executor::raw::Executor = core::ptr::null();
+#[cfg(feature = "rp2040-mpu-composite-bootstrap-role")]
+static BOOTSTRAP_GATE: manekey::transport::ble::bootstrap_gate::BleBootstrapGate =
+    manekey::transport::ble::bootstrap_gate::BleBootstrapGate::new();
+
+#[cfg(feature = "rp2040-mpu-composite-bootstrap-role")]
+#[embassy_executor::task]
+async fn bootstrap_ui_task(control: cyw43::Control<'static>) -> ! {
+    cyw43_board_ui_loop(control, || BOOTSTRAP_GATE.publish_ui_ready()).await
+}
+
+#[cfg(feature = "rp2040-mpu-composite-bootstrap-role")]
+pub fn bootstrap_ui_ready() -> bool {
+    BOOTSTRAP_GATE.ui_ready()
+}
+
+#[cfg(feature = "rp2040-mpu-composite-bootstrap-role")]
+pub fn finish_bootstrap() {
+    assert!(BOOTSTRAP_GATE.release(), "CYW43 bootstrap UI not ready");
+}
+
+
+
+
+
+
+
+
 
 /// Exclusively owned privileged radio/PIO/DMA resources; never expose these handles to the unprivileged frontend.
 pub struct Hardware {
@@ -38,6 +67,7 @@ pub struct Hardware {
 
 /// Initialize once before pumping; retain the privileged Flash owner and copied-slot boundary.
 pub fn start(hardware: Hardware, flash: &'static SharedRpFlash<'static>) {
+
     let executor = EXECUTOR.init(embassy_executor::raw::Executor::new(usize::MAX as *mut ()));
     unsafe {
         EXECUTOR_PTR = executor;
@@ -47,9 +77,13 @@ pub fn start(hardware: Hardware, flash: &'static SharedRpFlash<'static>) {
         .spawn(service(hardware, flash, executor.spawner()).unwrap());
 }
 
+
+
+
 /// # Safety
 /// Use the initialized single-core privileged SVC owner; never poll recursively, from IRQs or from wakers.
 pub unsafe fn pump() {
+
     unsafe {
         if let Some(executor) = EXECUTOR_PTR.as_ref() {
             executor.poll();
@@ -108,6 +142,8 @@ async fn service(
     flash: &'static SharedRpFlash<'static>,
     spawner: embassy_executor::Spawner,
 ) -> ! {
+
+
     let (bt, mut control) = init_cyw43_bluetooth(
         &spawner, h.pwr, h.cs, h.pio, h.dio, h.clk, h.dma_tx, h.dma_rx,
     )
@@ -115,9 +151,19 @@ async fn service(
     control.gpio_set(0, false).await;
     #[cfg(feature = "board-ui-experimental")]
     let mut control = {
+        #[cfg(feature = "rp2040-mpu-composite-bootstrap-role")]
+        spawner.spawn(bootstrap_ui_task(control).unwrap());
+        #[cfg(not(feature = "rp2040-mpu-composite-bootstrap-role"))]
         spawner.spawn(cyw43_board_ui_task(control).unwrap());
         ()
     };
+    #[cfg(feature = "rp2040-mpu-composite-bootstrap-role")]
+    {
+        while !BOOTSTRAP_GATE.is_released() {
+            embassy_time::Timer::after_millis(5).await;
+        }
+    }
+
 
     let controller: ExternalController<_, 10> = ExternalController::new(bt);
     let profile = FidoBleProfile::manekey();
@@ -139,6 +185,7 @@ async fn service(
     }))
     .unwrap();
 
+
     let _ = join(ble_runner(host.runner()), async {
         loop {
             match advertise(&mut peripheral, &server, &profile).await {
@@ -150,6 +197,7 @@ async fn service(
                         embassy_time::Timer::after_millis(30).await;
                         continue;
                     }
+
 
                     SLOTS.lock(|s| s.borrow_mut().reset(false));
                     let _ = gatt_events(
@@ -163,6 +211,8 @@ async fn service(
                         admission,
                     )
                     .await;
+
+
                 }
                 Err(_) => embassy_time::Timer::after_secs(1).await,
             }

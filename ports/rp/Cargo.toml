@@ -12,10 +12,107 @@ readme = false
 
 [features]
 default = []
+device-gpio-i2c = ["manekey-platform-support/gpio-i2c"]
+device-spi = []
+device-embassy-time = ["manekey-platform-support/embassy-time"]
+atecc-experimental = ["dep:manekey-atecc608", "dep:manekey-atecc608-i2c", "manekey-atecc608-i2c/gpio", "device-embassy-time", "device-gpio-i2c"]
+rp-composite-common = ["manekey/key-wrap", "manekey/piv-p256", "manekey/openpgp-software", "dep:embedded-alloc", "manekey-platform-support/composite-media", "manekey-platform-support/maintenance-usb"]
+rp-composite-compose-cards-experimental = ["manekey-platform-support/compose-piv", "manekey-platform-support/compose-openpgp", "manekey-platform-support/boxed-ap-owner"]
+rp2040-compose-fido-piv-existing-experimental = ["rp2040-composite-ecc-task-experimental", "manekey-platform-support/compose-piv", "manekey-platform-support/boxed-ap-owner", "up-bootsel-experimental"]
+rp2040-compose-fido-openpgp-existing-experimental = ["rp2040-composite-ecc-task-experimental", "manekey-platform-support/compose-openpgp", "manekey-platform-support/boxed-ap-owner", "up-bootsel-experimental"]
+rp2040-compose-piv-openpgp-existing-experimental = ["rp2040-openpgp-ecc-existing", "rp2040-composite-ecc-task-experimental", "rp-composite-compose-cards-experimental"]
+rp-composite = ["chip-rp235xa", "rp-composite-common"]
+rp-composite-common-mbedtls = ["rp-composite-common", "dep:manekey-mbedtls-rsa"]
+rp-composite-mbedtls = ["rp-composite", "rp-composite-common-mbedtls"]
+rp-composite-rustcrypto-experimental = ["rp-composite", "dep:manekey-rustcrypto", "manekey-rustcrypto/rsa-experimental"]
+rp-composite-runtime = ["rp-composite", "manekey/object-snapshot-heap", "rp2350-flash-managed-keys", "pin-storage-flash", "manekey/embassy-usb-transport", "embassy-executor/executor-interrupt", "embassy-time/generic-queue-16", "dep:trusted-boundary"]
+rp-composite-task-role = []
+rp-composite-task = ["rp-composite-runtime", "rp-composite-task-role"]
+rp2040-composite-base = ["rp2040-openpgp-media", "rp-composite-common", "rp-flash-managed-keys", "pin-storage-flash", "manekey/object-snapshot-heap", "manekey/embassy-usb-transport", "embassy-executor/executor-interrupt", "embassy-time/generic-queue-16", "dep:trusted-boundary"]
+rp2040-composite-task-base = ["rp2040-composite-base", "rp-composite-task-role"]
+rp2040-composite-task-experimental = ["rp2040-composite-task-base", "rp-composite-common-mbedtls"]
+rp2040-composite-direct-experimental = ["rp2040-composite-base", "rp-composite-common-mbedtls", "rp-composite-direct-role"]
+rp2040-composite-bootstrap-direct-experimental = ["rp2040-composite-direct-experimental", "rp-composite-restartable-rsa-role", "rp-composite-physical-bootstrap-role"]
+rp2040-composite-core-experimental = ["rp2040-composite-base", "rp-composite-common-mbedtls", "rp-composite-core-role"]
+rp2040-composite-bootstrap-core-experimental = ["rp2040-composite-core-experimental", "rp-composite-restartable-rsa-role", "rp-composite-physical-bootstrap-role"]
+rp-composite-restartable-rsa-role = ["rp-composite-common-mbedtls", "manekey-mbedtls-rsa/experimental-private-embedded"]
+rp2350-composite-full-core-experimental = ["rp-composite-core", "rp-composite-restartable-rsa-role", "manekey/openpgp-curve25519"]
+rp-composite-physical-bootstrap-role = ["rp-composite-paired-setup-experimental", "up-bootsel-experimental"]
+rp-composite-physical-bootstrap-ecc-role = ["rp-composite-setup-base", "rp-composite-openpgp-ecc-base", "up-bootsel-experimental"]
+rp2350-composite-physical-bootstrap-experimental = ["rp2350-composite-full-core-experimental", "rp-composite-physical-bootstrap-role"]
+rp2350-composite-bootstrap-mldsa-experimental = ["rp2350-composite-physical-bootstrap-experimental", "rp-composite-fido-ed25519", "rp2350-ml-dsa-credential-experimental", "experimental-ml-dsa-fips204", "experimental-ml-dsa-mldsa-native"]
+rp2350-zero-2m-composite = ["rp2350-composite-bootstrap-mldsa-experimental", "dep:pio"]
+rp2350-composite-direct-bootstrap-mldsa-experimental = ["rp-composite-direct", "rp-composite-physical-bootstrap-role", "rp-composite-fido-ed25519", "manekey/openpgp-curve25519", "rp2350-ml-dsa-credential-experimental", "experimental-ml-dsa-fips204", "experimental-ml-dsa-mldsa-native"]
+rp-composite-fido-ed25519 = ["manekey/portable-signatures"]
+rp2350-composite-fido-mldsa-experimental = ["rp2350-ml-dsa-credential-experimental", "experimental-ml-dsa-fips204", "experimental-ml-dsa-mldsa-native"]
+rp-composite-piv-p384-experimental = ["dep:manekey-rustcrypto", "manekey-rustcrypto/piv-p384"]
+rp2350-composite-task-bootstrap-mldsa-experimental = ["rp-composite-task", "rp-composite-physical-bootstrap-role", "manekey/openpgp-curve25519", "rp-composite-fido-ed25519", "rp2350-ml-dsa-credential-experimental", "experimental-ml-dsa-fips204", "experimental-ml-dsa-mldsa-native"]
+rp2350-composite-task-seed-prf-experimental = ["rp2350-composite-task-bootstrap-mldsa-experimental", "manekey/hmac-secret"]
+rp2350-composite-task-p384-experimental = ["rp2350-composite-task-bootstrap-mldsa-experimental", "rp-composite-piv-p384-experimental"]
+rp2350-composite-tz-bootstrap-mldsa-experimental = ["rp-composite-tz-secure", "rp-composite-restartable-rsa-role", "rp-composite-physical-bootstrap-role", "rp-composite-fido-ed25519", "manekey/openpgp-curve25519", "rp2350-ml-dsa-credential-experimental", "experimental-ml-dsa-fips204", "experimental-ml-dsa-mldsa-native"]
+rp-composite-tz-ble-bond-experimental = ["rp-composite-tz-secure", "trustzone-composite-ble-layout"]
+rp-composite-tz-ble-polling-experimental = ["rp-composite-tz-ble-bond-experimental"]
+rp-composite-tz-ble-bond-pairing-experimental = ["rp-composite-tz-ble-bond-experimental"]
+rp-composite-setup-base = ["manekey-platform-support/composite-batch-maintenance"]
+rp-composite-paired-setup-experimental = ["rp-composite-restartable-rsa-role", "rp-composite-setup-base"]
+rp2040-composite-restartable-task-experimental = ["rp2040-composite-task-experimental", "rp-composite-restartable-rsa-role"]
+rp2040-composite-bootstrap-task-experimental = ["rp2040-composite-restartable-task-experimental", "rp-composite-physical-bootstrap-role"]
+rp-composite-openpgp-ecc-base = ["manekey-platform-support/openpgp-ecc-media"]
+rp-composite-openpgp-ecc-role = ["rp-composite-openpgp-ecc-base", "manekey/openpgp-curve25519"]
+rp-composite-mixed-role = ["rp-composite-openpgp-ecc-role", "rp-composite-common-mbedtls"]
+rp-composite-cooperative-rsa-role = ["rp-composite-mixed-role", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core"]
+rp2040-composite-ecc-task-experimental = ["rp2040-composite-task-base", "rp-composite-openpgp-ecc-role"]
+rp2040-composite-ecc-direct-experimental = ["rp2040-composite-base", "rp-composite-direct-role", "rp-composite-physical-bootstrap-ecc-role"]
+rp2040-composite-ecc-core-experimental = ["rp2040-composite-base", "rp-composite-core-role", "rp-composite-physical-bootstrap-ecc-role"]
+rp2040-composite-mixed-task-experimental = ["rp2040-composite-ecc-task-experimental", "rp-composite-mixed-role"]
+rp2040-composite-mixed-cooperative-experimental = ["rp2040-composite-mixed-task-experimental", "rp-composite-cooperative-rsa-role"]
+rp2350-composite-mixed-cooperative-core-experimental = ["rp-composite-core", "rp-composite-cooperative-rsa-role"]
+rp2040-composite-flash-irq-gaps-experimental = ["rp2040-composite-mixed-cooperative-experimental"]
+rp2040-composite-fido-flash-irq-gaps-experimental = ["rp2040-composite-flash-irq-gaps-experimental"]
+rp-composite-direct-role = []
+rp-composite-direct = ["rp-composite-runtime", "rp-composite-direct-role"]
+rp-composite-core-role = []
+rp-composite-core = ["rp-composite-runtime", "rp-composite-core-role"]
+rp-composite-shared-arbiter-role = []
+rp-composite-cyw43-role = ["rp-composite-shared-arbiter-role", "pico-ble-bonded-only", "board-ui-experimental"]
+rp-composite-shared-arbiter-experimental = ["rp-composite-core", "rp-composite-shared-arbiter-role"]
+rp-composite-cyw43-experimental = ["rp-composite-shared-arbiter-experimental", "rp-composite-cyw43-role", "pico-2-w-ble-runtime"]
+rp2350-composite-cyw43-bootstrap-mldsa-experimental = ["rp-composite-cyw43-experimental", "rp2350-composite-bootstrap-mldsa-experimental"]
+rp2350-composite-task-cyw43-bootstrap-mldsa-experimental = ["rp2350-composite-task-bootstrap-mldsa-experimental", "rp-composite-cyw43-role", "pico-2-w-ble-runtime"]
+rp2350-composite-direct-cyw43-bootstrap-mldsa-experimental = ["rp2350-composite-direct-bootstrap-mldsa-experimental", "rp-composite-cyw43-role", "pico-2-w-ble-runtime"]
+rp2350-composite-mixed-cooperative-cyw43-experimental = ["rp2350-composite-mixed-cooperative-core-experimental", "rp-composite-cyw43-role", "pico-2-w-ble-runtime"]
+rp2040-composite-cyw43-experimental = ["rp2040-composite-task-experimental", "rp-composite-cyw43-role", "pico-w-ble-runtime"]
+rp2040-composite-restartable-cyw43-experimental = ["rp2040-composite-restartable-task-experimental", "rp-composite-cyw43-role", "pico-w-ble-runtime"]
+rp2040-composite-mixed-cooperative-cyw43-experimental = ["rp2040-composite-mixed-cooperative-experimental", "rp-composite-cyw43-role", "pico-w-ble-runtime"]
+rp2040-composite-mldsa-experimental = ["rp2040-composite-cyw43-experimental", "rp2040-ml-dsa-credential-experimental", "experimental-ml-dsa-fips204", "experimental-ml-dsa-mldsa-native"]
+rp2040-composite-96k-heap-experimental = []
+rp-composite-cyw43-pairing-experimental = ["rp-composite-cyw43-experimental"]
+rp2040-composite-cyw43-pairing-experimental = ["rp2040-composite-cyw43-experimental"]
+rp-composite-tz-secure = ["rp-composite-runtime", "trustzone-product-runtime", "trustzone-composite-layout"]
+rp-composite-tz-nonsecure = ["trustzone-nonsecure-image", "trustzone-composite-layout", "manekey/embassy-usb-transport", "dep:trusted-boundary", "manekey-platform-support/maintenance-usb"]
+rp-composite-tz-nonsecure-timer1 = ["chip-rp235xa-nonsecure", "manekey/trustzone-nonsecure-image", "trustzone-composite-layout", "manekey/embassy-usb-transport", "dep:trusted-boundary", "manekey-platform-support/maintenance-usb", "dep:embassy-time-driver", "dep:embassy-time-queue-utils"]
+rp-composite-tz-nonsecure-ble = ["rp-composite-tz-nonsecure-timer1", "trustzone-composite-ble-layout", "rp-composite-shared-arbiter-role", "cyw43-ble", "pico-ble-security", "rp2350-cyw43-polling", "trustzone-cyw43-ui", "manekey/defmt-log"]
+rp-composite-tz-nonsecure-large-experimental = ["rp-composite-tz-nonsecure", "experimental-large-message-buffers"]
+rp-composite-initialize-role = []
+rp-composite-initialize = ["rp-composite-runtime", "rp-composite-initialize-role"]
+rp2040-composite-initialize-experimental = ["rp2040-composite-task-experimental", "rp-composite-initialize-role"]
+rp2040-openpgp-media = ["chip-rp2040", "manekey-platform-support/openpgp-media"]
+rp2040-openpgp-link-fixture = ["rp2040-openpgp-media", "manekey/object-snapshot-heap", "manekey/embassy-usb-transport", "dep:manekey-mbedtls-rsa", "dep:embedded-alloc"]
+rp2040-smartcard-link-fixture = ["rp2040-openpgp-link-fixture", "rp-composite-common-mbedtls", "dep:trusted-boundary"]
+rp2040-openpgp-existing = ["rp2040-openpgp-link-fixture", "embassy-time/generic-queue-16", "embassy-executor/executor-interrupt"]
+rp2040-openpgp-setup = ["rp2040-openpgp-link-fixture", "manekey-platform-support/maintenance-usb", "up-bootsel-experimental", "embassy-time/generic-queue-16", "embassy-executor/executor-interrupt"]
+rp2040-openpgp-ecc-base = ["rp2040-openpgp-media", "manekey-platform-support/openpgp-ecc-media", "manekey/openpgp-curve25519", "manekey/object-snapshot-heap", "manekey/embassy-usb-transport", "dep:embedded-alloc", "embassy-time/generic-queue-16", "embassy-executor/executor-interrupt"]
+rp2040-openpgp-ecc-existing = ["rp2040-openpgp-ecc-base"]
+rp2040-openpgp-compose-experimental = ["rp2040-openpgp-ecc-existing", "manekey-platform-support/compose-openpgp"]
+rp2040-openpgp-ecc-setup = ["rp2040-openpgp-ecc-base", "manekey-platform-support/maintenance-usb", "up-bootsel-experimental"]
+pico-w-openpgp-ecc-setup-experimental = ["rp2040-openpgp-ecc-setup", "dep:cyw43", "cyw43/defmt", "dep:cyw43-firmware", "cyw43-firmware/wifi", "dep:cyw43-pio", "cyw43-pio/defmt"]
+rp-piv-runtime = ["manekey/key-wrap", "manekey/piv-p256", "dep:embedded-alloc", "manekey-platform-support/object-media", "manekey-platform-support/maintenance-usb"]
+rp-piv-experimental = ["chip-rp235xa", "rp-piv-runtime"]
+rp2040-piv-experimental = ["chip-rp2040", "rp-piv-runtime", "manekey/object-snapshot-heap"]
 rp-usb-fido = []
 embassy-rp-rt = ["embassy-rp/rt"]
-chip-rp2040 = ["rp-usb-fido", "manekey/chip-rp2040", "manekey/defmt-log", "embassy-rp/rp2040", "embassy-rp-rt", "dep:rp-pac", "rp-pac/rp2040"]
-chip-rp235xa = ["rp-usb-fido", "manekey/chip-rp235xa", "manekey/defmt-log", "embassy-rp/imagedef-none", "embassy-rp/rp235xa", "embassy-rp-rt", "dep:rp-pac", "rp-pac/rp235x"]
+chip-rp2040 = ["embassy-rp/time-driver", "rp-usb-fido", "manekey/chip-rp2040", "manekey/defmt-log", "embassy-rp/rp2040", "embassy-rp-rt", "dep:rp-pac", "rp-pac/rp2040"]
+chip-rp235xa = ["embassy-rp/time-driver", "rp-usb-fido", "manekey/chip-rp235xa", "manekey/defmt-log", "embassy-rp/imagedef-none", "embassy-rp/rp235xa", "embassy-rp-rt", "dep:rp-pac", "rp-pac/rp235x"]
 chip-rp235xa-nonsecure = ["manekey/chip-rp235xa-nonsecure", "embassy-rp/imagedef-none", "embassy-rp/rp235xa", "dep:rp-pac", "rp-pac/rp235x", "rp-pac/rt"]
 up-gpio15 = ["manekey/up-gpio15"]
 up-always-present = ["manekey/up-always-present"]
@@ -23,11 +120,25 @@ up-bootsel-experimental = ["manekey/up-bootsel-experimental"]
 board-ui-experimental = ["manekey/board-ui-experimental"]
 usb-ccid-experimental = []
 rp-internal-uart = []
+rp-usb-bridge-uart-experimental = ["rp-internal-uart", "chip-rp235xa", "dual-core-transport"]
 rp2040-mpu-product = ["chip-rp2040", "pin-storage-flash", "usb-ccid-experimental", "manekey/privileged-usb-ccid", "embassy-time/generic-queue-8"]
-rp2040-mpu-ble = ["rp2040-mpu-product", "cyw43-ble", "pico-ble-bond-flash", "pico-ble-bonded-only", "manekey/privileged-ble-frontend"]
+rp2040-mpu-composite-experimental = ["rp2040-mpu-product", "rp2040-openpgp-media", "rp-composite-common", "rp-flash-managed-keys", "manekey/object-snapshot-heap", "dep:trusted-boundary"]
+rp2040-mpu-composite-bootstrap-role = ["rp2040-mpu-composite-experimental", "rp-composite-setup-base", "up-bootsel-experimental", "board-ui-experimental"]
+rp2040-mpu-composite-bootstrap = ["rp2040-mpu-composite-bootstrap-role", "rp-composite-restartable-rsa-role"]
+rp2040-mpu-composite-bootstrap-ecc = ["rp2040-mpu-composite-bootstrap-role", "rp-composite-openpgp-ecc-base"]
+rp2040-mpu-ble = ["rp2040-mpu-product", "cyw43-ble-pio", "pico-ble-bond-flash", "pico-ble-bonded-only", "manekey/privileged-ble-frontend"]
+rp2040-mpu-cyw43-ui = ["rp2040-mpu-product", "board-ui-experimental", "dep:cyw43", "dep:cyw43-firmware", "dep:cyw43-pio", "cyw43-firmware/wifi"]
+rp2040-mpu-composite-wide-window = ["rp2040-mpu-composite-experimental"]
+rp2040-mpu-composite-split-window-experimental = ["rp2040-mpu-composite-wide-window"]
+rp2040-mpu-flash-384k-experimental = ["rp2040-mpu-composite-split-window-experimental"]
+rp2040-mpu-mldsa-cyw43-ui-experimental = ["rp2040-mpu-composite-bootstrap-ecc", "rp2040-mpu-composite-wide-window", "rp2040-ml-dsa-fips204-experimental", "experimental-ml-dsa-native-heap-scratch", "manekey/managed-key-heap-page", "manekey/object-snapshot-wrapped-owned-load-experimental", "rp2040-mpu-cyw43-ui"]
+rp2040-mpu-mldsa-cyw43-curves-experimental = ["rp2040-mpu-mldsa-cyw43-ui-experimental", "rp2040-mpu-composite-split-window-experimental", "rp-composite-fido-ed25519", "manekey/openpgp-curve25519"]
+rp2040-mpu-mldsa-usb-experimental = ["rp2040-mpu-composite-bootstrap-ecc", "rp2040-mpu-composite-split-window-experimental", "rp2040-ml-dsa-fips204-experimental", "experimental-ml-dsa-native-heap-scratch", "manekey/managed-key-heap-page", "manekey/object-snapshot-wrapped-owned-load-experimental"]
+rp2040-mpu-mldsa-usb-curves-experimental = ["rp2040-mpu-mldsa-usb-experimental", "rp-composite-fido-ed25519", "manekey/openpgp-curve25519"]
 trustzone-multi-ingress-nonsecure = ["trustzone-nonsecure-image", "rp-internal-uart", "embassy-rp/rt"]
 key-storage-flash = ["manekey/key-storage-flash"]
 pin-storage-flash = ["manekey/pin-storage-flash"]
+pin-policy-experimental = ["pin-storage-flash"]
 pin-storage-volatile = ["manekey/pin-storage-volatile"]
 uv-always-verified = ["manekey/uv-always-verified"]
 dual-core-transport = ["manekey/dual-core-transport", "dep:trusted-boundary"]
@@ -36,13 +147,15 @@ dual-core-core0-flash-service = ["dual-core-transport", "manekey/dual-core-core0
 single-core-task-transport = ["manekey/single-core-task-transport"]
 rp2350-sha256-accelerator = ["chip-rp235xa"]
 trustzone-secure-layout = ["manekey/trustzone-secure-layout"]
-trustzone-nonsecure-image = ["chip-rp235xa-nonsecure", "manekey/trustzone-nonsecure-image"]
+trustzone-composite-layout = ["manekey/trustzone-composite-layout"]
+trustzone-composite-ble-layout = ["trustzone-composite-layout", "manekey/trustzone-composite-ble-layout"]
+trustzone-nonsecure-image = ["chip-rp235xa-nonsecure", "embassy-rp/time-driver", "manekey/trustzone-nonsecure-image"]
 trustzone-handoff = ["trustzone-secure-layout", "manekey/trustzone-handoff"]
 trustzone-product-runtime = ["trustzone-handoff", "dep:trusted-boundary"]
 trustzone-usb-ble-secure-experimental = ["trustzone-product-runtime"]
 rp2350-cyw43-polling = []
 trustzone-cyw43-ui = []
-trustzone-usb-ble-nonsecure-experimental = ["trustzone-nonsecure-image", "manekey/defmt-log", "cyw43-ble", "pico-ble-security", "experimental-large-message-buffers"]
+trustzone-usb-ble-nonsecure-experimental = ["trustzone-nonsecure-image", "manekey/defmt-log", "cyw43-ble-pio", "pico-ble-security", "experimental-large-message-buffers"]
 tz-ble-bonded-only = ["trustzone-usb-ble-nonsecure-experimental"]
 rp-ml-dsa-credential-experimental = ["experimental-large-message-buffers", "manekey/rp-ml-dsa-credential-experimental"]
 rp2350-ml-dsa-credential-experimental = ["rp-ml-dsa-credential-experimental", "chip-rp235xa"]
@@ -52,8 +165,25 @@ experimental-ml-dsa-alloc = ["experimental-ml-dsa-rustcrypto", "manekey/experime
 experimental-ml-dsa-fips204 = ["manekey/experimental-ml-dsa-fips204"]
 experimental-ml-dsa-fips204-scratch = ["manekey/experimental-ml-dsa-fips204-scratch", "dep:manekey-fips204-scratch"]
 experimental-ml-dsa-mldsa-native = ["manekey/experimental-ml-dsa-mldsa-native"]
+experimental-ml-dsa-native-heap-scratch = ["experimental-ml-dsa-mldsa-native", "manekey/experimental-ml-dsa-native-heap-scratch"]
 riscv-client-pin-sha256 = ["riscv-rp2350-hal"]
 riscv-flash-managed-keys = ["riscv-rp2350-hal"]
+riscv-flash-bootram-xip-experimental = ["riscv-rp2350-hal"]
+riscv-object-media = ["riscv-rp2350-hal", "manekey-platform-support/object-media"]
+riscv-composite-mbedtls = ["riscv-object-media", "manekey-platform-support/composite-media", "dep:manekey-mbedtls-rsa"]
+riscv-composite-link-fixture = ["riscv-composite-mbedtls", "dep:embedded-alloc"]
+riscv-composite-runtime = ["riscv-composite-mbedtls", "riscv-flash-managed-keys", "riscv-client-pin-sha256", "riscv-bootsel-presence", "manekey/object-snapshot-heap", "manekey-platform-support/maintenance-polling-usb", "dep:embedded-alloc", "dep:critical-section", "usb-device/control-buffer-256"]
+riscv-composite-usb-alarm1 = ["riscv-composite-runtime", "riscv-embassy-time-experimental"]
+riscv-composite-ble-ingress = ["riscv-composite-usb-alarm1"]
+riscv-composite-executor = ["riscv-composite-ble-ingress"]
+riscv-composite-cyw43-experimental = ["riscv-composite-executor", "riscv-pico-2-w-ble-security", "riscv-pico-2-w-ble-bond-flash", "riscv-pico-2-w-ble-bonded-only", "riscv-pico-2-w-ble-ml-dsa-fips204-experimental"]
+riscv-composite-cyw43-dual-core-experimental = ["riscv-composite-cyw43-experimental", "riscv-dual-core-guarded-object-media"]
+riscv-composite-mixed-cooperative-experimental = ["riscv-composite-runtime", "manekey-platform-support/openpgp-ecc-media", "manekey/openpgp-curve25519", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core"]
+riscv-composite-full-cooperative-experimental = ["riscv-composite-runtime", "manekey/openpgp-curve25519", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core"]
+riscv-composite-fido-ed25519 = ["manekey/portable-signatures"]
+riscv-composite-fido-mldsa = ["experimental-large-message-buffers", "experimental-ml-dsa-fips204"]
+riscv-composite-initialize = ["riscv-composite-runtime", "riscv-flash-managed-key-setup"]
+riscv-composite-physical-bootstrap = ["riscv-composite-full-cooperative-experimental"]
 riscv-flash-managed-key-setup = ["riscv-flash-managed-keys"]
 rp2350-managed-flash-layout = ["manekey/rp2350-managed-flash-layout"]
 rp-flash-managed-keys = []
@@ -82,12 +212,13 @@ rp2040-dual-core-core1-stack-160k-experimental = []
 rp2040-dual-core-stack-160k-experimental = ["rp2040-dual-core-core1-stack-160k-experimental"]
 pico-2-w-usb-dual-core-ml-dsa-fips204-fido = ["chip-rp235xa", "up-gpio15", "dual-core-core0-flash-service", "rp2350-ml-dsa-fips204-experimental"]
 pico-2-usb-dual-core-bootsel-ml-dsa-fips204-fido = ["chip-rp235xa", "up-bootsel-experimental", "board-ui-experimental", "key-storage-flash", "pin-storage-flash", "dual-core-core0-flash-service", "rp2350-ml-dsa-fips204-experimental"]
-cyw43-ble = ["dep:cyw43", "dep:cyw43-firmware", "dep:cyw43-pio", "dep:trouble-host", "cyw43/bluetooth", "cyw43/defmt", "cyw43-firmware/bluetooth", "cyw43-firmware/wifi", "cyw43-pio/defmt", "trouble-host/default-packet-pool-mtu-128", "trouble-host/defmt"]
+cyw43-ble = ["dep:cyw43", "dep:cyw43-firmware", "dep:trouble-host", "cyw43/bluetooth", "cyw43/defmt", "cyw43-firmware/bluetooth", "cyw43-firmware/wifi", "trouble-host/default-packet-pool-mtu-128", "trouble-host/defmt"]
+cyw43-ble-pio = ["cyw43-ble", "dep:cyw43-pio", "cyw43-pio/defmt"]
 pico-ble-security = ["cyw43-ble", "trouble-host/central", "trouble-host/security"]
 pico-ble-bond-flash = ["pico-ble-security"]
 pico-ble-bonded-only = ["pico-ble-bond-flash"]
-pico-w-ble-runtime = ["chip-rp2040", "cyw43-ble"]
-pico-2-w-ble-runtime = ["chip-rp235xa", "cyw43-ble"]
+pico-w-ble-runtime = ["chip-rp2040", "cyw43-ble-pio"]
+pico-2-w-ble-runtime = ["chip-rp235xa", "cyw43-ble-pio"]
 pico-w-ble-fido = ["pico-w-ble-runtime", "pin-storage-flash", "up-gpio15"]
 pico-w-ml-dsa-fips204 = ["experimental-large-message-buffers", "experimental-ml-dsa-fips204", "manekey/trusted-no-private-request-copy"]
 pico-w-ble-ml-dsa-fips204-fido = ["pico-w-ble-fido", "pico-w-ml-dsa-fips204"]
@@ -146,7 +277,9 @@ riscv-single-core-ml-dsa-fips204-experimental = ["riscv-single-core", "experimen
 riscv-dual-core-runtime = ["riscv-rp2350-hal"]
 riscv-dual-core-trng = ["riscv-dual-core-runtime"]
 riscv-dual-core-flash = ["riscv-dual-core-runtime"]
-riscv-dual-core-bootsel = ["riscv-dual-core-runtime", "riscv-bootsel-presence"]
+riscv-composite-compact-media-experimental = ["riscv-composite-runtime", "manekey-platform-support/object-snapshot-compact-experimental"]
+riscv-dual-core-bootsel = ["riscv-dual-core-runtime", "riscv-bootsel-presence", "manekey-platform-support/guarded-storage"]
+riscv-dual-core-guarded-object-media = ["riscv-dual-core-bootsel", "manekey-platform-support/object-media"]
 riscv-dual-core-internal-ccid = ["riscv-dual-core-ml-dsa-fips204-experimental", "manekey/usb-device-transport"]
 riscv-dual-core-ml-dsa-fips204-experimental = ["riscv-dual-core-flash", "riscv-dual-core-trng", "experimental-large-message-buffers", "experimental-ml-dsa-fips204"]
 riscv-pmp-runtime = ["riscv-rp2350-hal", "dep:trusted-boundary"]
@@ -183,6 +316,8 @@ riscv-pmp-ble-user-bonded-only = ["riscv-pmp-ble-user-persistent-security"]
 riscv-pmp-ble-user-fido-ml-dsa-experimental = ["riscv-pmp-ble-user-fido-runtime", "experimental-large-message-buffers"]
 riscv-pmp-ble-user-multi-transport-ml-dsa-experimental = ["riscv-pmp-ble-user-fido-ml-dsa-experimental", "dep:rp235x-pac"]
 riscv-pmp-ble-user-ccid = ["riscv-pmp-ble-user-multi-transport-ml-dsa-experimental", "manekey/usb-device-transport"]
+riscv-pmp-ble-user-3ap-link-experiment = ["riscv-pmp-ble-user-frontend-io", "manekey-platform-support/maintenance-polling-usb"]
+riscv-pmp-ble-user-3ap-live-experiment = ["riscv-pmp-ble-user-3ap-link-experiment"]
 riscv-pmp-ble-user-frontend-io = ["riscv-pmp-ble-user-ccid", "riscv-pmp-ble-user-persistent-security"]
 riscv-pmp-ble-user-multi-transport-persistent-security-ml-dsa-experimental = ["riscv-pmp-ble-user-multi-transport-ml-dsa-experimental", "riscv-pmp-ble-user-persistent-security"]
 riscv-pmp-usb-frontend = ["riscv-pmp-runtime", "manekey/riscv-ecall-backend"]
@@ -199,7 +334,25 @@ riscv-pmp-usb-pin-uv-bootsel = ["riscv-pmp-fido", "riscv-pmp-trusted-pin-uv", "r
 riscv-pmp-usb-pin-uv-bootsel-ml-dsa-fips204-experimental = ["riscv-pmp-fido", "riscv-pmp-large-machine-stack", "riscv-pmp-monolithic-large-message-layout", "riscv-pmp-trusted-pin-uv", "riscv-pmp-trusted-bootsel-presence", "riscv-pmp-trusted-ml-dsa-fips204-experimental"]
 riscv-pmp-monolithic-large-message-layout = []
 riscv-pmp-usb-internal-ccid = ["riscv-pmp-usb-pin-uv-bootsel-ml-dsa-fips204-experimental", "manekey/usb-device-transport"]
+riscv-pmp-apdu-workspace = ["riscv-pmp-usb-internal-ccid"]
+riscv-pmp-composite-frontend = ["riscv-pmp-apdu-workspace"]
+riscv-pmp-composite-owner-common = ["riscv-composite-runtime", "manekey/openpgp-curve25519", "riscv-composite-fido-ed25519", "manekey-mbedtls-rsa/experimental-private-embedded"]
+riscv-pmp-composite-owner = ["riscv-pmp-composite-frontend", "riscv-pmp-composite-owner-common"]
+riscv-pmp-ble-monitor-3ap-link-experiment = ["riscv-pmp-ble-monitor-frontend-io", "riscv-pmp-composite-owner-common", "riscv-pmp-composite-management-common", "experimental-ml-dsa-mldsa-native"]
+riscv-pmp-ble-monitor-3ap-compact-link-experiment = ["riscv-pmp-ble-monitor-3ap-link-experiment", "manekey-platform-support/object-snapshot-compact-experimental"]
+riscv-pmp-ble-monitor-3ap-compact-fast-xip-link-experiment = ["riscv-pmp-ble-monitor-3ap-compact-link-experiment", "riscv-flash-bootram-xip-experimental"]
+riscv-pmp-ble-monitor-3ap-live-common-experiment = ["riscv-pmp-ble-monitor-3ap-link-experiment"]
+riscv-pmp-ble-monitor-3ap-fixed-live-experiment = ["riscv-pmp-ble-monitor-3ap-live-common-experiment"]
+riscv-pmp-ble-monitor-3ap-live-experiment = ["riscv-pmp-ble-monitor-3ap-live-common-experiment", "riscv-pmp-ble-monitor-3ap-compact-fast-xip-link-experiment"]
+riscv-pmp-composite-bootstrap = ["riscv-pmp-composite-owner", "riscv-pmp-board-ui-experimental"]
+riscv-pmp-composite-management-common = []
+riscv-pmp-composite-management = ["riscv-pmp-composite-bootstrap", "riscv-pmp-composite-management-common"]
+riscv-pmp-composite-native-3ap-experimental = ["riscv-pmp-composite-management", "riscv-client-pin-sha256", "riscv-flash-managed-keys", "experimental-ml-dsa-mldsa-native"]
 riscv-pmp-sha256-accelerator = ["riscv-pmp-fido"]
+
+[build-dependencies.cc]
+version = "1"
+optional = true
 
 [build-dependencies.sha2]
 version = "0.11"
@@ -209,6 +362,46 @@ default-features = false
 embedded-hal = "1"
 embedded-hal-nb = "1"
 static_cell = "2"
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.chacha20]
+version = "=0.10.2"
+default-features = false
+features = ["rng", "zeroize"]
+optional = true
+
+[dependencies.manekey-rustcrypto]
+path = "../../crates/crypto/rustcrypto"
+default-features = false
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+optional = true
+
+[dependencies.manekey-atecc608]
+path = "../../crates/peripherals/atecc608"
+optional = true
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+
+[dependencies.manekey-atecc608-i2c]
+path = "../../crates/peripherals/atecc608/i2c"
+default-features = false
+optional = true
+
+[dependencies.aes]
+version = "0.9"
+default-features = false
+features = ["zeroize"]
+optional = true
 
 [dependencies.manekey]
 path = "../.."
@@ -248,7 +441,7 @@ branch = "main"
 git = "https://github.com/embassy-rs/embassy"
 branch = "main"
 default-features = false
-features = ["critical-section-impl", "time-driver"]
+features = ["critical-section-impl"]
 
 [target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.embassy-sync]
 git = "https://github.com/embassy-rs/embassy"
@@ -258,15 +451,19 @@ branch = "main"
 git = "https://github.com/embassy-rs/embassy"
 branch = "main"
 
+[target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.embassy-time-driver]
+version = "0.2.2"
+features = ["tick-hz-1_000_000"]
+optional = true
+
+[target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.embassy-time-queue-utils]
+version = "0.3.2"
+features = ["generic-queue-16"]
+optional = true
+
 [target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.embassy-usb]
 git = "https://github.com/embassy-rs/embassy"
 branch = "main"
-
-[target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.embedded-alloc]
-version = "0.7"
-default-features = false
-features = ["llff"]
-optional = true
 
 [target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.heapless]
 version = "0.9"
@@ -275,6 +472,10 @@ default-features = false
 [target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.panic-probe]
 version = "1"
 features = ["print-defmt"]
+
+[target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.pio]
+version = "0.3"
+optional = true
 
 [target."cfg(all(target_arch = \"arm\", target_os = \"none\"))".dependencies.rp-pac]
 git = "https://github.com/embassy-rs/rp-pac"
@@ -376,6 +577,76 @@ features = ["peripheral"]
 optional = true
 
 [[bin]]
+name = "pico2-composite"
+path = "src/bin/products/pico2_composite.rs"
+required-features = ["rp-composite-runtime"]
+
+[[bin]]
+name = "pico-composite-task-experimental"
+path = "src/bin/products/pico2_composite.rs"
+required-features = ["rp2040-composite-task-experimental"]
+
+[[bin]]
+name = "pico-composite-direct-experimental"
+path = "src/bin/products/pico2_composite.rs"
+required-features = ["rp2040-composite-direct-experimental"]
+
+[[bin]]
+name = "pico-composite-core-experimental"
+path = "src/bin/products/pico2_composite.rs"
+required-features = ["rp2040-composite-core-experimental"]
+
+[[bin]]
+name = "pico-composite-ecc-task-experimental"
+path = "src/bin/products/pico2_composite.rs"
+required-features = ["rp2040-composite-ecc-task-experimental"]
+
+[[bin]]
+name = "pico-composite-ecc-direct-experimental"
+path = "src/bin/products/pico2_composite.rs"
+required-features = ["rp2040-composite-ecc-direct-experimental"]
+
+[[bin]]
+name = "pico-composite-ecc-core-experimental"
+path = "src/bin/products/pico2_composite.rs"
+required-features = ["rp2040-composite-ecc-core-experimental"]
+
+[[bin]]
+name = "pico2-composite-nonsecure"
+path = "src/bin/products/composite/nonsecure.rs"
+required-features = ["rp-composite-tz-nonsecure"]
+
+[[bin]]
+name = "pico-openpgp-existing"
+path = "src/bin/products/pico_openpgp_existing.rs"
+required-features = ["rp2040-openpgp-existing"]
+
+[[bin]]
+name = "pico-openpgp-ecc-existing"
+path = "src/bin/products/pico_openpgp_existing.rs"
+required-features = ["rp2040-openpgp-ecc-existing"]
+
+[[bin]]
+name = "pico-openpgp-setup"
+path = "src/bin/products/pico_openpgp_setup.rs"
+required-features = ["rp2040-openpgp-setup"]
+
+[[bin]]
+name = "pico-openpgp-ecc-setup"
+path = "src/bin/products/pico_openpgp_setup.rs"
+required-features = ["rp2040-openpgp-ecc-setup"]
+
+[[bin]]
+name = "riscv-composite"
+path = "src/bin/products/riscv_composite.rs"
+required-features = ["riscv-composite-runtime"]
+
+[[bin]]
+name = "pico2-piv"
+path = "src/bin/products/pico2_piv.rs"
+required-features = ["rp-piv-runtime"]
+
+[[bin]]
 name = "riscv-pico-2-w-ble-fido"
 path = "src/bin/products/riscv_pico_2_w_ble_fido.rs"
 required-features = ["riscv-pico-2-w-ble-fido"]
@@ -459,3 +730,8 @@ required-features = ["trustzone-multi-ingress-nonsecure", "rp-internal-uart"]
 name = "tz-secure"
 path = "src/bin/products/trustzone/tz_secure.rs"
 required-features = ["trustzone-product-runtime"]
+
+[[bin]]
+name = "pico2w-composite-nonsecure"
+path = "src/bin/products/composite/nonsecure.rs"
+required-features = ["rp-composite-tz-nonsecure-ble"]

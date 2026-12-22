@@ -1,3 +1,5 @@
+
+
 #[cfg(all(
     any(feature = "chip-rp2040", feature = "chip-rp235xa"),
     feature = "dual-core-transport",
@@ -64,6 +66,7 @@ const RP_ARM_GPIO15_PRESENCE_CONFIG: TimedPresenceConfig = TimedPresenceConfig::
     DEFAULT_GPIO_PRESENCE_TIMEOUT_SECS * 1_000_000,
 );
 
+
 #[cfg(all(
     any(
         feature = "chip-rp2040",
@@ -73,7 +76,7 @@ const RP_ARM_GPIO15_PRESENCE_CONFIG: TimedPresenceConfig = TimedPresenceConfig::
     target_arch = "arm",
     target_os = "none"
 ))]
-/// Low-active GPIO presence with microsecond timing; legacy level queries do not imply debounce.
+
 pub struct GpioUserPresence<'d> {
     button: embassy_rp::gpio::Input<'d>,
     state: TimedPresenceState,
@@ -89,6 +92,7 @@ pub struct GpioUserPresence<'d> {
     target_os = "none"
 ))]
 impl<'d> GpioUserPresence<'d> {
+
     pub fn new(button: embassy_rp::gpio::Input<'d>) -> Self {
         Self {
             button,
@@ -147,6 +151,7 @@ impl UserPresenceInput for GpioUserPresence<'_> {
     }
 }
 
+
 #[cfg(all(
     feature = "riscv-rp2350-hal",
     target_arch = "riscv32",
@@ -158,6 +163,7 @@ pub const RP2350_RISCV_GPIO15_PRESENCE_CONFIG: TimedPresenceConfig =
         DEFAULT_GPIO_PRESENCE_STABLE_MILLIS * 1_000,
         DEFAULT_GPIO_PRESENCE_TIMEOUT_SECS * 1_000_000,
     );
+
 
 #[cfg(all(
     feature = "riscv-bootsel-presence",
@@ -171,12 +177,17 @@ pub const RP2350_RISCV_BOOTSEL_PRESENCE_CONFIG: TimedPresenceConfig =
         60 * 1_000_000,
     );
 
+
+
+
+
+
 #[cfg(all(
     feature = "riscv-bootsel-presence",
     target_arch = "riscv32",
     target_os = "none"
 ))]
-/// TIMER0-based BOOTSEL presence; requires single-hart XIP ownership throughout sampling.
+
 pub struct RiscvBootselPresence {
     state: TimedPresenceState,
 }
@@ -207,6 +218,7 @@ impl RiscvBootselPresence {
     }
 
     fn button_pressed() -> bool {
+
         riscv_bootsel_pressed_single_hart()
     }
 }
@@ -249,6 +261,13 @@ impl UserPresenceInput for RiscvBootselPresence {
     }
 }
 
+
+
+
+
+
+
+
 #[cfg(all(
     feature = "riscv-bootsel-presence",
     target_arch = "riscv32",
@@ -256,8 +275,8 @@ impl UserPresenceInput for RiscvBootselPresence {
 ))]
 #[inline(never)]
 #[unsafe(link_section = ".data.ram_func")]
-/// RAM-resident QSPI sampler; caller must exclude other-hart, DMA and debugger XIP reads.
-/// Keep RAM placement intact; local interrupt masking alone does not provide this exclusion.
+
+
 pub fn riscv_bootsel_pressed_single_hart() -> bool {
     const QSPI_SS_STATUS: usize = 0x4003_0018;
     const QSPI_SS_CTRL: usize = QSPI_SS_STATUS + 4;
@@ -313,15 +332,16 @@ pub fn riscv_bootsel_pressed_single_hart() -> bool {
     target_arch = "riscv32",
     target_os = "none"
 ))]
-/// BOOTSEL adapter with the same exclusive XIP sampling requirements.
+
 pub type RiscvPmpBootselPresence = RiscvBootselPresence;
+
 
 #[cfg(all(
     feature = "riscv-rp2350-hal",
     target_arch = "riscv32",
     target_os = "none"
 ))]
-/// Low-active GPIO presence using TIMER0 microseconds; input errors are treated as unpressed.
+
 pub struct RiscvGpioUserPresence<P> {
     button: P,
     timer: rp235x_hal::timer::Timer<rp235x_hal::timer::CopyableTimer0>,
@@ -334,6 +354,7 @@ pub struct RiscvGpioUserPresence<P> {
     target_os = "none"
 ))]
 impl<P> RiscvGpioUserPresence<P> {
+
     pub fn new(
         button: P,
         timer: rp235x_hal::timer::Timer<rp235x_hal::timer::CopyableTimer0>,
@@ -394,7 +415,7 @@ impl<P: embedded_hal::digital::InputPin> UserPresenceInput for RiscvGpioUserPres
     target_arch = "arm",
     target_os = "none"
 ))]
-/// Exclusive BOOTSEL owner using the HAL's QSPI sampling contract.
+
 pub struct RpBootselButton {
     bootsel: embassy_rp::Peri<'static, embassy_rp::peripherals::BOOTSEL>,
 }
@@ -415,7 +436,7 @@ impl ButtonInput for RpBootselButton {
     target_arch = "arm",
     target_os = "none"
 ))]
-/// Microsecond clock for timed presence configuration.
+
 pub struct RpEmbassyUiClock;
 
 #[cfg(all(
@@ -424,6 +445,9 @@ pub struct RpEmbassyUiClock;
     target_os = "none"
 ))]
 impl UiClock for RpEmbassyUiClock {
+    fn ticks_per_second(&self) -> Option<u64> {
+        Some(1_000_000)
+    }
     fn now(&mut self) -> u64 {
         embassy_time::Instant::now().as_micros()
     }
@@ -434,8 +458,9 @@ impl UiClock for RpEmbassyUiClock {
     target_arch = "arm",
     target_os = "none"
 ))]
-/// Timed BOOTSEL input; durations are expressed in microseconds.
+
 pub type RpBootselPresence = TimedButtonPresence<RpBootselButton, RpEmbassyUiClock>;
+
 
 #[cfg(all(
     any(feature = "chip-rp2040", feature = "chip-rp235xa"),
@@ -460,6 +485,10 @@ pub fn rp_bootsel_presence(
     TimedButtonPresence::new(RpBootselButton { bootsel }, RpEmbassyUiClock, CONFIG)
 }
 
+
+
+
+
 #[cfg(all(
     any(feature = "chip-rp2040", feature = "chip-rp235xa"),
     feature = "dual-core-transport",
@@ -468,6 +497,9 @@ pub fn rp_bootsel_presence(
     target_os = "none"
 ))]
 static CORE0_BOOTSEL_PRESSED: AtomicBool = AtomicBool::new(false);
+
+
+
 
 #[cfg(all(
     any(feature = "chip-rp2040", feature = "chip-rp235xa"),
@@ -498,7 +530,7 @@ const CORE0_BOOTSEL_CONFIG: TimedPresenceConfig = TimedPresenceConfig::low_activ
     target_arch = "arm",
     target_os = "none"
 ))]
-/// Single core1 consumer of core0 BOOTSEL samples; requires the core0 sampler task and HAL XIP exclusion.
+
 pub struct Core0BootselPresence {
     state: TimedPresenceState,
 }
@@ -529,6 +561,12 @@ impl Core0BootselPresence {
     }
 
     fn pressed() -> bool {
+
+
+
+
+
+
         CORE0_BOOTSEL_PRESSED.load(Ordering::Acquire)
     }
 }
@@ -583,6 +621,7 @@ impl UserPresenceInput for Core0BootselPresence {
     }
 }
 
+
 #[cfg(all(
     any(feature = "chip-rp2040", feature = "chip-rp235xa"),
     feature = "dual-core-transport",
@@ -606,12 +645,26 @@ pub async fn sample_bootsel_on_core0(
     }
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(all(
     any(feature = "chip-rp2040", feature = "chip-rp235xa"),
     target_arch = "arm",
     target_os = "none"
 ))]
-/// Exclusive GPIO25 LED output; not the wireless board's CYW43 LED.
+
 pub struct RpGpio25Led {
     output: embassy_rp::gpio::Output<'static>,
 }
@@ -641,12 +694,16 @@ impl UiStatusOutput for RpGpio25Led {
     }
 }
 
+
+
+
+
 #[cfg(all(
     feature = "riscv-rp2350-hal",
     target_arch = "riscv32",
     target_os = "none"
 ))]
-/// Exclusive GPIO25 LED output using the RISC-V HAL.
+
 pub struct RiscvGpio25Led {
     output: rp235x_hal::gpio::Pin<
         rp235x_hal::gpio::bank0::Gpio25,
@@ -687,12 +744,17 @@ impl UiStatusOutput for RiscvGpio25Led {
     }
 }
 
+
+
+
+
+
 #[cfg(all(
     feature = "riscv-rp2350-hal",
     target_arch = "riscv32",
     target_os = "none"
 ))]
-/// Dedicated SIO bit 25 output; core0 must initialize its pad and reserve it against competing writers.
+
 pub struct RiscvSioGpio25Led;
 
 #[cfg(all(

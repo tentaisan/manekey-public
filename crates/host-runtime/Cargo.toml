@@ -1,0 +1,39 @@
+[package]
+name = "manekey-host-runtime"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+fido = ["manekey/host-signature-buffers", "manekey/hmac-secret-mc", "manekey/cred-blob"]
+experimental-piv-pqc = ["manekey/experimental-piv-pqc"]
+composite = ["fido"]
+persistent-puat-experimental = ["fido", "manekey/persistent-puat-experimental"]
+portable-rsa-experimental = ["manekey-rustcrypto/rsa-experimental"]
+
+[dependencies]
+openssl = "=0.10.81"
+libc = "0.2"
+
+[dependencies.manekey-rustcrypto]
+path = "../crypto/rustcrypto"
+default-features = false
+features = ["p384", "exchange", "extended-signatures"]
+
+[dependencies.manekey-openssl-crypto]
+path = "../crypto/openssl"
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+features = ["std", "portable-signatures"]
+
+[dependencies.zeroize]
+version = "1"
+features = ["alloc"]

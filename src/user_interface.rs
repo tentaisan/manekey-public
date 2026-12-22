@@ -1,3 +1,9 @@
+
+
+
+
+
+
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use crate::presence::{
@@ -5,14 +11,20 @@ use crate::presence::{
     TimedPresenceConfig, TimedPresenceState, UserPresence, UserPresenceInput,
 };
 
+
 pub trait ButtonInput {
     fn is_pressed(&mut self) -> bool;
 }
 
+
 /// Supplies monotonic ticks in the unit used by TimedPresenceConfig.
 pub trait UiClock {
     fn now(&mut self) -> u64;
+    fn ticks_per_second(&self) -> Option<u64> {
+        None
+    }
 }
+
 
 /// Button provider using a caller-configured clock and debounce interval.
 pub struct TimedButtonPresence<B, C> {
@@ -20,6 +32,8 @@ pub struct TimedButtonPresence<B, C> {
     clock: C,
     state: TimedPresenceState,
     input_info: PresenceInputInfo,
+    normal_stable_ticks: u64,
+    condition: crate::presence::PresenceCondition,
 }
 
 impl<B, C> TimedButtonPresence<B, C> {
@@ -29,6 +43,8 @@ impl<B, C> TimedButtonPresence<B, C> {
             clock,
             state: config.state(),
             input_info: config.input_info,
+            normal_stable_ticks: config.stable_ticks_required,
+            condition: crate::presence::PresenceCondition::Touch,
         }
     }
 
@@ -38,6 +54,36 @@ impl<B, C> TimedButtonPresence<B, C> {
 }
 
 impl<B: ButtonInput, C: UiClock> UserPresence for TimedButtonPresence<B, C> {
+    fn wait_for_confirmation(&mut self, condition: crate::presence::PresenceCondition) -> bool {
+        if condition == crate::presence::PresenceCondition::Touch {
+            return self.wait_for_presence();
+        }
+        self.condition == condition && self.state.is_confirmed()
+    }
+    fn supports_hold(&self) -> bool {
+        self.clock.ticks_per_second().is_some_and(|rate| rate > 0)
+    }
+    fn begin_confirmation(&mut self, condition: crate::presence::PresenceCondition) -> bool {
+        let ticks = match condition {
+            crate::presence::PresenceCondition::Touch => self.normal_stable_ticks,
+            crate::presence::PresenceCondition::HoldMillis(ms) => {
+                let Some(rate) = self.clock.ticks_per_second().filter(|rate| *rate > 0) else {
+                    return false;
+                };
+                let Some(ticks) = rate
+                    .checked_mul(u64::from(ms))
+                    .and_then(|v| v.checked_add(999))
+                else {
+                    return false;
+                };
+                ticks / 1000
+            }
+        };
+        self.condition = condition;
+        self.state.set_stable_ticks(ticks);
+        self.begin_wait();
+        true
+    }
     fn is_present(&mut self) -> bool {
         self.button.is_pressed()
     }
@@ -55,7 +101,9 @@ impl<B: ButtonInput, C: UiClock> UserPresence for TimedButtonPresence<B, C> {
     }
 
     fn wait_for_presence(&mut self) -> bool {
-        self.state.is_confirmed() || self.button.is_pressed()
+        self.state.is_confirmed()
+            || (self.condition == crate::presence::PresenceCondition::Touch
+                && self.button.is_pressed())
     }
 }
 
@@ -65,9 +113,11 @@ impl<B: ButtonInput, C: UiClock> UserPresenceInput for TimedButtonPresence<B, C>
     }
 }
 
+
 pub trait UiStatusOutput {
     fn set_ui_hint(&mut self, hint: PresenceUiHint);
 }
+
 
 pub struct TouchPromptLed {
     on: fn(),
@@ -89,6 +139,7 @@ impl UiStatusOutput for TouchPromptLed {
         }
     }
 }
+
 
 pub struct AtomicUiStatus {
     value: AtomicU8,
@@ -128,6 +179,7 @@ impl UiStatusOutput for &AtomicUiStatus {
         self.set(hint);
     }
 }
+
 
 pub struct UiPresenceObserver<N, O> {
     next: N,

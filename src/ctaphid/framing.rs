@@ -1,3 +1,8 @@
+
+
+
+
+
 use super::{
     Response,
     channel::{CONT_HEADER_SIZE, CONT_PAYLOAD_SIZE, INIT_HEADER_SIZE, INIT_PAYLOAD_SIZE},
@@ -6,6 +11,7 @@ use super::{
 
 pub const MAX_WIRE_MESSAGE_SIZE: usize = INIT_PAYLOAD_SIZE + 128 * CONT_PAYLOAD_SIZE;
 
+
 pub fn for_each_response_report<E>(
     response: Response<'_>,
     sink: impl FnMut(&[u8; REPORT_SIZE]) -> Result<(), E>,
@@ -13,6 +19,7 @@ pub fn for_each_response_report<E>(
     let Response::Msg { cid, cmd, data } = response;
     for_each_message_report(cid, cmd, data, sink)
 }
+
 
 /// Emits bounded reports until the sink fails; oversized payloads emit no reports.
 /// Sink acceptance does not acknowledge peer delivery.
@@ -30,13 +37,16 @@ pub fn for_each_message_report<E>(
     Ok(())
 }
 
+
 pub fn response_reports(response: Response<'_>) -> ResponseReportIter<'_> {
     let Response::Msg { cid, cmd, data } = response;
     message_reports(cid, cmd, data)
 }
 
+
 /// Returns no reports when the payload exceeds MAX_WIRE_MESSAGE_SIZE.
 pub fn message_reports(cid: u32, cmd: u8, data: &[u8]) -> ResponseReportIter<'_> {
+
     let valid = data.len() <= MAX_WIRE_MESSAGE_SIZE;
     ResponseReportIter {
         cid,
@@ -47,6 +57,10 @@ pub fn message_reports(cid: u32, cmd: u8, data: &[u8]) -> ResponseReportIter<'_>
         emitted_init: !valid,
     }
 }
+
+
+
+
 
 /// Bounded copied-report queue; clearing state does not erase payload bytes.
 pub struct ReportQueue<const CAPACITY: usize> {
@@ -68,10 +82,10 @@ impl<const CAPACITY: usize> ReportQueue<CAPACITY> {
         self.count == 0
     }
 
+
     /// Replaces the queue; returns false without partial output if the message cannot fit.
     pub fn queue_response(&mut self, response: Option<Response<'_>>) -> bool {
-        self.index = 0;
-        self.count = 0;
+        self.clear();
         let Some(response) = response else {
             return true;
         };
@@ -96,6 +110,7 @@ impl<const CAPACITY: usize> ReportQueue<CAPACITY> {
 
     pub fn advance(&mut self) {
         if self.index < self.count {
+            zeroize::Zeroize::zeroize(&mut self.reports[self.index]);
             self.index += 1;
         }
         if self.index >= self.count {
@@ -104,10 +119,14 @@ impl<const CAPACITY: usize> ReportQueue<CAPACITY> {
     }
 
     pub fn clear(&mut self) {
+        for report in &mut self.reports[..self.count] {
+            zeroize::Zeroize::zeroize(report);
+        }
         self.index = 0;
         self.count = 0;
     }
 }
+
 
 pub struct ResponseReportIter<'a> {
     cid: u32,

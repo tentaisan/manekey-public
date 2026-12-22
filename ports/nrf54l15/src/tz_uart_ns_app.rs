@@ -9,7 +9,10 @@ use manekey::{
 };
 use {defmt_rtt as _, panic_probe as _};
 
+#[cfg(not(any(any()                                     , feature = "nrf54-tz-3ap-ns-core")))]
 const NSC_GATEWAY_ADDRESS: u32 = 0x0003_f000;
+#[cfg(any(any()                                     , feature = "nrf54-tz-3ap-ns-core"))]
+const NSC_GATEWAY_ADDRESS: u32 = 0x0004_f000;
 const UART_INGRESS: IngressId = IngressId::new(IngressKind::UsbHid, 0);
 const FRAME_CAPACITY: usize = 80;
 
@@ -18,12 +21,38 @@ const FRAME_CAPACITY: usize = 80;
 #[used]
 static mut TZ_UART_SHARED: ArmGatewaySharedBuffers = ArmGatewaySharedBuffers::new();
 
-const SHARED_CAPACITY: usize = if cfg!(feature = "trustzone-large-layout") {
+
+
+
+
+
+
+#[cfg(feature = "nrf54-tz-3ap-ns-core")]
+#[unsafe(link_section = ".nrf54l15_shared")]
+#[used]
+static mut TZ_APDU_BUDGET: manekey::boundary::arm_apdu_gateway::ArmApduWorkspaceSized<
+    { nrf54l15::tz_3ap_limits::REQUEST_MAX },
+    { nrf54l15::tz_3ap_limits::RESPONSE_MAX },
+> = manekey::boundary::arm_apdu_gateway::ArmApduWorkspaceSized::new();
+
+const SHARED_CAPACITY: usize = if cfg!(feature = "nrf54-tz-3ap-ns-core") {
+    12288
+} else if cfg!(feature = "trustzone-large-layout") {
     8192
 } else {
     4096
 };
 const _: () = assert!(core::mem::size_of::<ArmGatewaySharedBuffers>() <= SHARED_CAPACITY);
+
+
+
+
+#[cfg(feature = "nrf54-tz-3ap-ns-core")]
+const _: () = assert!(core::mem::size_of::<ArmGatewaySharedBuffers>()
+    + core::mem::size_of::<manekey::boundary::arm_apdu_gateway::ArmApduWorkspaceSized<
+        { nrf54l15::tz_3ap_limits::REQUEST_MAX },
+        { nrf54l15::tz_3ap_limits::RESPONSE_MAX },
+    >>() <= SHARED_CAPACITY);
 
 pub trait LinkObserver {
     fn ready() {}
@@ -32,9 +61,49 @@ pub trait LinkObserver {
 
 impl LinkObserver for () {}
 
+#[cfg(feature = "nrf54-tz-3ap-ns-core")]
+#[path = "tz_3ap_ns.rs"]
+mod tz_3ap_ns;
+#[cfg(feature = "nrf54-tz-3ap-ns-core")]
+embassy_nrf::bind_interrupts!(struct CompositeUartIrqs {
+    SERIAL21 => embassy_nrf::buffered_uarte::InterruptHandler<embassy_nrf::peripherals::SERIAL21>;
+});
+
+
+#[cfg(not(feature = "nrf54-tz-3ap-ns-core"))]
 /// Start once after Secure attribution; exclusively own delegated UART/DMA and shared gateway buffers.
 /// UART completion is not peer delivery; this is a virtual HID link, not a USB device driver.
 pub fn run<O: LinkObserver>() -> ! {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     let p = unsafe { embassy_nrf::Peripherals::steal() };
     let mut config = uarte::Config::default();
     config.baudrate = uarte::Baudrate::Baud115200;
@@ -85,4 +154,23 @@ pub fn run<O: LinkObserver>() -> ! {
             O::response_sent();
         }
     }
+}
+
+#[cfg(feature = "nrf54-tz-3ap-ns-core")]
+pub use run_3ap as run;
+
+#[cfg(feature = "nrf54-tz-3ap-ns-core")]
+/// Start with the matching Secure 3AP service and exclusive control of the delegated UART and shared buffers.
+pub fn run_3ap<O: LinkObserver>() -> ! {
+    let p = unsafe { embassy_nrf::Peripherals::steal() };
+    let mut config = uarte::Config::default();
+    config.baudrate = uarte::Baudrate::Baud115200;
+    config.parity = uarte::Parity::Excluded;
+    static TX: static_cell::StaticCell<[u8; 256]> = static_cell::StaticCell::new();
+    static RX: static_cell::StaticCell<[u8; 1024]> = static_cell::StaticCell::new();
+    let uart = embassy_nrf::buffered_uarte::BufferedUarte::new(
+        p.SERIAL21, p.P2_08, p.P2_07, CompositeUartIrqs, TX.init([0; 256]), RX.init([0; 1024]), config,
+    );
+    embassy_nrf::pac::UARTE21_NS.frametimeout().write(|w| w.set_countertop(512));
+    tz_3ap_ns::run::<O>(uart)
 }

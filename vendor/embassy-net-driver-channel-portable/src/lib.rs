@@ -1,4 +1,4 @@
-// Modified for product packaging: external README documentation attribute omitted.
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 #![no_std]
                                       
 #![warn(missing_docs)]
@@ -82,9 +82,13 @@ pub struct TxRunner<'d, const MTU: usize> {
 }
 
 /// A slot for an inbound packet.
-pub struct RxSlot<'a, const MTU: usize>(zerocopy_channel::SendSlot<'a, NoopRawMutex, PacketBuf<MTU>>);
+pub struct RxSlot<'a, const MTU: usize>(
+    zerocopy_channel::SendSlot<'a, NoopRawMutex, PacketBuf<MTU>>,
+);
 
-impl<'a, const MTU: usize> From<zerocopy_channel::SendSlot<'a, NoopRawMutex, PacketBuf<MTU>>> for RxSlot<'a, MTU> {
+impl<'a, const MTU: usize> From<zerocopy_channel::SendSlot<'a, NoopRawMutex, PacketBuf<MTU>>>
+    for RxSlot<'a, MTU>
+{
     fn from(value: zerocopy_channel::SendSlot<'a, NoopRawMutex, PacketBuf<MTU>>) -> Self {
         Self(value)
     }
@@ -113,7 +117,9 @@ impl<const MTU: usize> RxSlot<'_, MTU> {
 }
 
 /// A slot for an outbound packet.
-pub struct TxSlot<'a, const MTU: usize>(zerocopy_channel::ReceiveSlot<'a, NoopRawMutex, PacketBuf<MTU>>);
+pub struct TxSlot<'a, const MTU: usize>(
+    zerocopy_channel::ReceiveSlot<'a, NoopRawMutex, PacketBuf<MTU>>,
+);
 
 impl<const MTU: usize> Deref for TxSlot<'_, MTU> {
     type Target = [u8];
@@ -138,7 +144,9 @@ impl<const MTU: usize> TxSlot<'_, MTU> {
     }
 }
 
-impl<'a, const MTU: usize> From<zerocopy_channel::ReceiveSlot<'a, NoopRawMutex, PacketBuf<MTU>>> for TxSlot<'a, MTU> {
+impl<'a, const MTU: usize> From<zerocopy_channel::ReceiveSlot<'a, NoopRawMutex, PacketBuf<MTU>>>
+    for TxSlot<'a, MTU>
+{
     fn from(value: zerocopy_channel::ReceiveSlot<'a, NoopRawMutex, PacketBuf<MTU>>) -> Self {
         Self(value)
     }
@@ -148,16 +156,24 @@ impl<'d, const MTU: usize> Runner<'d, MTU> {
     /// Split the runner into separate runners for controlling state, rx and tx.
     pub fn split(self) -> (StateRunner<'d>, RxRunner<'d, MTU>, TxRunner<'d, MTU>) {
         (
-            StateRunner { shared: self.shared },
-            RxRunner { rx_chan: self.rx_chan },
-            TxRunner { tx_chan: self.tx_chan },
+            StateRunner {
+                shared: self.shared,
+            },
+            RxRunner {
+                rx_chan: self.rx_chan,
+            },
+            TxRunner {
+                tx_chan: self.tx_chan,
+            },
         )
     }
 
     /// Split the runner into separate runners for controlling state, rx and tx borrowing the underlying state.
     pub fn borrow_split(&mut self) -> (StateRunner<'_>, RxRunner<'_, MTU>, TxRunner<'_, MTU>) {
         (
-            StateRunner { shared: self.shared },
+            StateRunner {
+                shared: self.shared,
+            },
             RxRunner {
                 rx_chan: self.rx_chan.borrow(),
             },
@@ -169,7 +185,9 @@ impl<'d, const MTU: usize> Runner<'d, MTU> {
 
     /// Create a state runner sharing the state channel.
     pub fn state_runner(&self) -> StateRunner<'d> {
-        StateRunner { shared: self.shared }
+        StateRunner {
+            shared: self.shared,
+        }
     }
 
     /// Set the link state.
@@ -351,7 +369,10 @@ pub struct PacketBuf<const MTU: usize> {
 impl<const MTU: usize> PacketBuf<MTU> {
     /// Create a new packet buffer.
     pub const fn new() -> Self {
-        Self { len: 0, buf: [0; MTU] }
+        Self {
+            len: 0,
+            buf: [0; MTU],
+        }
     }
 }
 
@@ -377,7 +398,14 @@ impl<'d, const MTU: usize> embassy_net_driver::Driver for Device<'d, MTU> {
 
     fn receive(&mut self, cx: &mut Context) -> Option<(Self::RxToken<'_>, Self::TxToken<'_>)> {
         if self.rx.poll_receive(cx).is_ready() && self.tx.poll_send(cx).is_ready() {
-            Some((RxToken { rx: self.rx.borrow() }, TxToken { tx: self.tx.borrow() }))
+            Some((
+                RxToken {
+                    rx: self.rx.borrow(),
+                },
+                TxToken {
+                    tx: self.tx.borrow(),
+                },
+            ))
         } else {
             None
         }
@@ -386,7 +414,9 @@ impl<'d, const MTU: usize> embassy_net_driver::Driver for Device<'d, MTU> {
     /// Construct a transmit token.
     fn transmit(&mut self, cx: &mut Context) -> Option<Self::TxToken<'_>> {
         if self.tx.poll_send(cx).is_ready() {
-            Some(TxToken { tx: self.tx.borrow() })
+            Some(TxToken {
+                tx: self.tx.borrow(),
+            })
         } else {
             None
         }

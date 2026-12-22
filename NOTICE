@@ -1,8 +1,9 @@
 License scope
 
-Original ManeKey common code uses Apache-2.0, as identified by its package
-metadata and source notices. Original port integration uses AGPL-3.0-only;
-separate commercial permission may be obtained for code owned by the licensor.
+See the package metadata and source notices for applicable licenses.
+The common foundation uses Apache-2.0. Original port integration and
+packages that declare AGPL-3.0-only use the license in LICENSE-AGPL-3.0.
+Separate commercial permission may be obtained for code owned by the licensor.
 No commercial permission is granted by this notice.
 
 Upstream-derived code, vendor material and dependencies retain their original
@@ -11,3 +12,59 @@ licenses and copyright notices. Package declarations do not relicense them.
 The existing rp-rs MIT and Apache-2.0 texts and attribution are retained for
 legacy/upstream material. Their presence does not apply MIT to all new code.
 Permissions already granted under earlier licenses are not revoked.
+
+FRDM-MCXN947 SDK-derived portions
+
+ManeKey's ports/mcxn947/sdk/dual_core.c adapts the CPU1 reset and
+clock sequence from the MCUXpresso MCMGR MCX Nx4x source for its SRAM worker.
+Copyright 2022-2026 NXP
+https://github.com/nxp-mcuxpresso/mcux-mcmgr/blob/1d0fadf770f6a5d79bfb4721bae258eea6b3754d/src/mcmgr_internal_core_api_mcxnx4x.c
+
+ManeKey's ports/mcxn947/sdk/flash.c adapts cache invalidation from the
+MCUXpresso MCX ROM Flash IAP example for its application media.
+Copyright 2021 NXP
+All rights reserved.
+https://github.com/nxp-mcuxpresso/mcuxsdk-examples/blob/cc8974f843f496ac0ec959c55164766fd0d489bd/driver_examples/mcx_romapi/flashiap/flashiap.c
+
+The NXP portions are provided under BSD-3-Clause.
+
+The BSD 3 Clause License
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+may be used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Mbed TLS integration
+
+The source adaptations and patches under crates/crypto/mbedtls-rsa/c
+reference the bignum.c, bignum_core.c and rsa.c files from Mbed TLS 3.6.7.
+Copyright The Mbed TLS Contributors. The original files are available under
+Apache-2.0 OR GPL-2.0-or-later. This integration uses the Apache-2.0 option
+for upstream portions supplied under that option. See LICENSE-APACHE-2.0.
+The upstream license is at
+https://github.com/Mbed-TLS/mbedtls/blob/mbedtls-3.6.7/LICENSE
+
+ManeKey adapts the relevant upstream source for its provider and retains
+the upstream source notices. The build applies the supplied patches to
+a separately obtained copy of the fixed release.

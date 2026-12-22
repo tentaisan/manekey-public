@@ -1,5 +1,11 @@
 #![no_std]
 
+#[cfg(feature = "ap-ecc-composite")]
+#[path = "../../esp-common/src/ap_composite.rs"]
+pub mod ap_composite;
+#[cfg(feature = "ap-object-media")]
+#[path = "../../esp-common/src/object_flash.rs"]
+pub mod object_flash;
 #[cfg(feature = "experimental-ml-dsa-fips204-scratch")]
 pub mod ml_dsa_scratch;
 
@@ -27,7 +33,7 @@ pub mod managed_key_storage;
 pub mod pin_flash_storage;
 #[path = "../../esp-common/src/presence.rs"]
 pub mod presence;
-#[cfg(feature = "client-pin-flash")]
+#[cfg(any(feature = "client-pin-flash", feature = "ap-object-media"))]
 #[path = "../../esp-common/src/shared_flash_storage.rs"]
 pub mod shared_flash_storage;
 pub mod storage;
