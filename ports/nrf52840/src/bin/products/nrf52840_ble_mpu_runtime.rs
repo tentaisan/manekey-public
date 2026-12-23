@@ -1,3 +1,4 @@
+
 use super::{BLE_PACKET_LEN, SelectedDispatcher, log, log_word, nrf52840_ble_poll_tick};
 use core::{
     arch::global_asm,
@@ -29,31 +30,191 @@ const FRAGMENTS: usize = 1 + TRUSTED_RESPONSE_MAX
     .saturating_sub(BLE_PACKET_LEN - 3)
     .div_ceil(BLE_PACKET_LEN - 1);
 type Backend = MailboxTrustedBackend<CopiedMailboxTransport<Gate>>;
+#[cfg(not(feature = "nrf-3ap-mpu-core"))]
 type Frontend = PeripheralFrontend<Backend, BLE_PACKET_LEN, FRAGMENTS>;
+#[cfg(feature = "nrf-3ap-mpu-core")]
+type ApduGate = manekey::boundary::arm_apdu_gateway::ArmApduGateway<
+    'static,
+    manekey::boundary::arm_m_mpu::SvcApduCallGate<14>,
+>;
+#[cfg(feature = "nrf-3ap-mpu-core")]
+type CcidRouter = manekey::frontend::apdu_router::ApduRouter<
+    manekey::frontend::fido_apdu::FidoApduFrontend,
+    manekey::frontend::ingress::external_apdu::ExternalApdu<ApduGate, 512>,
+>;
+#[cfg(feature = "nrf-3ap-mpu-core")]
+type Frontend = PeripheralFrontend<
+    manekey::frontend::ingress::external_apdu::FidoGate<'static, Backend>,
+    BLE_PACKET_LEN,
+    FRAGMENTS,
+    CcidRouter,
+>;
 pub(super) struct SharedArbiter;
 static HANDLE: SharedArbiter = SharedArbiter;
 #[repr(C, align(8192))]
 struct UserWorkspace {
+    #[cfg(not(feature = "nrf-3ap-mpu-core"))]
     frontend: Frontend,
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    frontend: core::mem::MaybeUninit<Frontend>,
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    apdu: manekey::boundary::arm_apdu_gateway::ArmApduWorkspace,
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    reserved: AtomicBool,
 }
 static mut USER: UserWorkspace = UserWorkspace {
+    #[cfg(not(feature = "nrf-3ap-mpu-core"))]
     frontend: Frontend::new(MailboxTrustedBackend::new(CopiedMailboxTransport::new(
         Gate,
     ))),
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    frontend: core::mem::MaybeUninit::uninit(),
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    apdu: manekey::boundary::arm_apdu_gateway::ArmApduWorkspace::new(),
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    reserved: AtomicBool::new(false),
 };
 #[repr(C, align(4096))]
 struct UserStack([u8; 4096]);
 static mut STACK: UserStack = UserStack([0; 4096]);
 static ENDPOINT: MailboxEndpoint<TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX> =
     MailboxEndpoint::new();
+#[cfg(feature = "nrf-3ap-mpu-core")]
+static APDU_MAILBOX: manekey::boundary::apdu_mailbox::Shared<512, 512> =
+    manekey::boundary::apdu_mailbox::Shared::new();
+#[cfg(not(feature = "nrf-3ap-mpu-ecc-trial"))]
+type KernelBackend = SelectedDispatcher;
+#[cfg(feature = "nrf-3ap-mpu-ecc-trial")]
+type KernelBackend = &'static mut SelectedDispatcher;
 struct Kernel {
-    worker: CopiedBackendWorker<SelectedDispatcher>,
+    worker: CopiedBackendWorker<KernelBackend>,
     ble: BleBoundarySlots<8, 20>,
     usb: Option<UsbPump>,
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    apdu: Option<manekey::boundary::apdu_mailbox::Frontend<'static, 512, 512>>,
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    apdu_worker: Option<nrf52840::composite_existing::ExistingWorker>,
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    apdu_scratch: manekey::boundary::apdu_gateway::PrivateWorkspace,
+
+
 }
 static KERNEL: StaticCell<Kernel> = StaticCell::new();
 static mut KERNEL_PTR: *mut Kernel = core::ptr::null_mut();
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const _: () = assert!(core::mem::size_of::<UserWorkspace>() <= 5 * 8192);
 
@@ -80,14 +241,97 @@ fn checked(pointer: u32, len: u32, align: u32) -> bool {
 /// Initialized privileged runtime only; serialize access and retain no borrow across a user turn.
 /// IRQ handlers must not access this kernel.
 unsafe fn kernel<'a>() -> &'a mut Kernel {
+
+
     unsafe { &mut *KERNEL_PTR }
 }
+#[cfg(feature = "nrf-3ap-mpu-core")]
+unsafe fn initialize_user_frontend() {
+    use manekey::frontend::ingress::external_apdu::{FidoGate, ccid_three_app_router};
+    let user = core::ptr::addr_of_mut!(USER);
+
+    let gate = unsafe { manekey::boundary::arm_m_mpu::SvcApduCallGate::<14>::new() };
+    let workspace = unsafe { &mut *core::ptr::addr_of_mut!((*user).apdu) };
+    let gateway = unsafe { ApduGate::with_gate(gate, workspace) };
+    let reserved = unsafe { &*core::ptr::addr_of!((*user).reserved) };
+    let backend = FidoGate::new(
+        MailboxTrustedBackend::new(CopiedMailboxTransport::new(Gate)),
+        reserved,
+    );
+    let frontend = Frontend::with_apdu(backend, ccid_three_app_router::<_, 512>(gateway));
+    unsafe { (*core::ptr::addr_of_mut!((*user).frontend)).write(frontend) };
+}
+unsafe fn frontend() -> &'static mut Frontend {
+    #[cfg(not(feature = "nrf-3ap-mpu-core"))]
+    {
+        unsafe { &mut *core::ptr::addr_of_mut!(USER.frontend) }
+    }
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    {
+        unsafe { (*core::ptr::addr_of_mut!(USER.frontend)).assume_init_mut() }
+    }
+}
+#[cfg(feature = "nrf-3ap-mpu-core")]
+#[inline(never)]
+unsafe fn install_apdu_owner(worker: nrf52840::composite_existing::ExistingWorker) -> bool {
+
+    let k = unsafe { kernel() };
+    if k.apdu.is_some() || k.apdu_worker.is_some() || !k.worker.idle_for_external(&ENDPOINT) {
+        return false;
+    }
+    let Ok(frontend) = manekey::boundary::apdu_mailbox::Frontend::new(
+        &APDU_MAILBOX,
+        nrf52840::token_clock::apdu_monotonic_ms,
+        300_000,
+    ) else {
+        return false;
+    };
+    let frontend = frontend.with_timeout_selector(|raw| {
+        manekey::openpgp::is_key_generation_apdu(raw).then_some(900_000)
+    });
+    k.apdu_worker = Some(worker);
+    k.apdu = Some(frontend);
+    true
+}
+
+#[cfg(feature = "nrf-3ap-mpu-core")]
+#[inline(never)]
+pub(super) unsafe fn open_and_install_apdu_owner(
+    sd: &'static nrf_softdevice::Softdevice,
+    clock: nrf52840::token_clock::NrfRtc1TokenClock,
+) -> Result<(), manekey::application::ObjectError> {
+
+
+    let k = unsafe { kernel() };
+    if k.apdu.is_some() || !k.worker.idle_for_external(&ENDPOINT) {
+        return Err(manekey::application::ObjectError::Denied);
+    }
+    let hash =
+        nrf52840::fido::shared_card_sha256().ok_or(manekey::application::ObjectError::Denied)?;
+
+
+    let worker =
+        unsafe { nrf52840::composite_existing::open_worker_with_pin_hash(sd, clock, hash)? };
+    if !unsafe { install_apdu_owner(worker) } {
+        return Err(manekey::application::ObjectError::Denied);
+    }
+    Ok(())
+}
+#[cfg_attr(feature = "nrf-3ap-mpu-ecc-trial", inline(never))]
 /// Initialize private kernel once before MPU installation and frontend turns.
-pub(super) fn initialize_backend(dispatcher: SelectedDispatcher) -> &'static SharedArbiter {
-    let kernel = KERNEL.init(Kernel {
+pub(super) fn initialize_backend(dispatcher: KernelBackend) -> &'static SharedArbiter {
+    let kernel = KERNEL.init_with(|| Kernel {
         worker: CopiedBackendWorker::new(dispatcher),
         ble: BleBoundarySlots::new(),
         usb: None,
+        #[cfg(feature = "nrf-3ap-mpu-core")]
+        apdu: None,
+        #[cfg(feature = "nrf-3ap-mpu-core")]
+        apdu_worker: None,
+        #[cfg(feature = "nrf-3ap-mpu-core")]
+        apdu_scratch: manekey::boundary::apdu_gateway::PrivateWorkspace::new(),
+
+
     });
     let region = shared();
     let address = kernel as *mut Kernel as u32;
@@ -96,6 +340,15 @@ pub(super) fn initialize_backend(dispatcher: SelectedDispatcher) -> &'static Sha
     );
     unsafe {
         KERNEL_PTR = kernel;
+    }
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    unsafe {
+        initialize_user_frontend()
+    };
+    #[cfg(feature = "nrf-3ap-mpu-core")]
+    {
+        core::hint::black_box(install_apdu_owner as unsafe fn(_) -> bool);
+        core::hint::black_box(open_and_install_apdu_owner as unsafe fn(_, _) -> _);
     }
     &HANDLE
 }
@@ -123,8 +376,18 @@ pub(super) fn initialize_permissions() {
             mpu.rasr.write(0);
         }
         region(0, 0, 20, 6, false);
+        #[cfg(not(feature = "nrf-object-media-experimental"))]
         region(1, 0xe0000, 16, 1, true);
+        #[cfg(feature = "nrf-object-media-experimental")]
+        region(
+            1,
+            nrf52840::storage::object_media::MPU_REGION_BASE,
+            nrf52840::storage::object_media::MPU_REGION_LOG2,
+            1,
+            true,
+        );
         region(2, 0x20000000, 18, 1, true);
+
 
         let mut base = window.start;
         let mut index = 3;
@@ -160,6 +423,8 @@ pub(super) fn initialize_permissions() {
         core::mem::size_of::<Frontend>() as u32,
     );
     log("MPU S140 copied four-ingress frontend ready");
+
+
 }
 
 struct Gate;
@@ -218,10 +483,20 @@ impl PeripheralLink for Link {
     fn uart_write(&mut self, bytes: &[u8]) {
         let _ = call::<4>(bytes.as_ptr() as u32, bytes.len() as u32, 0);
     }
+
+
+
+
+
+
+
+
+
+
 }
 unsafe extern "C" fn user_turn(_a: u32, _b: u32) -> ! {
     unsafe {
-        (*core::ptr::addr_of_mut!(USER.frontend)).step(&mut Link);
+        frontend().step(&mut Link);
     }
     call::<0>(0, 0, 0);
     loop {
@@ -239,11 +514,69 @@ fn pump() {
     unsafe {
         let k = kernel();
         let _ = k.worker.pump_once(&ENDPOINT);
+        #[cfg(feature = "nrf-3ap-mpu-core")]
+        if k.worker.idle_for_external(&ENDPOINT) {
+            if let Some(worker) = k.apdu_worker.as_mut() {
+                if worker
+                    .pump(&APDU_MAILBOX, nrf52840::token_clock::apdu_monotonic_ms)
+                    .is_err()
+                {
+                    fatal();
+                }
+            }
+        }
+
+
+
+
+
+
+
+
+
+
+
+
 
         if let Some(usb) = k.usb.as_mut() {
             usb.pump();
         }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     }
+
+
 }
 
 /// Single BLE owner using copied packets; queue acceptance is not peer delivery.
@@ -296,12 +629,13 @@ impl BleFidoProfileHandler for SharedBleFrontend {
 impl SharedBleFrontend {
     pub(super) fn settle_disconnected_backend(&mut self) -> bool {
         pump();
-        unsafe { (*core::ptr::addr_of!(USER.frontend)).ble_settled() }
+        unsafe { frontend().ble_settled() }
     }
 }
 #[embassy_executor::task]
 /// Start once with exclusive USBD/UART IRQ ownership and initialized SoftDevice power/clock services.
 pub(super) async fn usb_fido_task(usbd: nrf52840_pac::USBD, _arbiter: &'static SharedArbiter) {
+
     unsafe {
         cortex_m::Peripherals::steal()
             .NVIC
@@ -345,9 +679,9 @@ fn frame(psp: u32, exc: u32) -> *mut u32 {
     let f = address as *mut u32;
     let (pc, xpsr) = unsafe { (*f.add(6), *f.add(7)) };
 
+
     assert!((0x27002..0xe0000).contains(&pc) && pc & 1 == 0);
-    assert!(xpsr & (1 << 24) != 0 && xpsr & 0x1ff == 0);
-    assert!(xpsr & (1 << 9) == 0 || address + 36 <= top);
+    assert!(arm_m_mpu::valid_thread_xpsr(address, top, xpsr));
     f
 }
 #[unsafe(no_mangle)]
@@ -363,10 +697,24 @@ extern "C" fn nrf_mpu_product_svc(psp: u32, exc: u32) -> u32 {
     }
     let result = unsafe {
         match instr & 255 {
+            #[cfg(not(feature = "nrf-3ap-mpu-core"))]
             1 => copied_mailbox::submit_from_shared(shared(), a, &ENDPOINT),
+            #[cfg(feature = "nrf-3ap-mpu-core")]
+            1 => {
+                use manekey::frontend::apdu::ApduHandler;
+                let pending = kernel()
+                    .apdu
+                    .as_ref()
+                    .is_some_and(|apdu| apdu.owns_pending(&()));
+                copied_mailbox::submit_from_shared_with_admission(shared(), a, &ENDPOINT, |op| {
+                    copied_mailbox::admit_fido_operation(op, pending)
+                })
+            }
             2 => copied_mailbox::receive_to_shared(shared(), a, &ENDPOINT),
             3 => {
                 if internal_uart::take_overflow() {
+
+
                     u32::MAX - 1
                 } else {
                     internal_uart::read().map(u32::from).unwrap_or(u32::MAX)
@@ -427,6 +775,29 @@ extern "C" fn nrf_mpu_product_svc(psp: u32, exc: u32) -> u32 {
                 }
             }
             9 => kernel().usb.as_mut().map_or(u32::MAX, |u| u.take_abort()),
+            #[cfg(feature = "nrf-3ap-mpu-core")]
+            14 => {
+
+                let k = kernel();
+                let idle = k.worker.idle_for_external(&ENDPOINT);
+                match k.apdu.as_mut() {
+                    Some(handler) => {
+                        manekey::boundary::apdu_gateway::dispatch_from_shared_with_admission(
+                            shared(),
+                            a,
+                            handler,
+                            &mut (),
+                            &mut k.apdu_scratch,
+                            |operation| copied_mailbox::admit_apdu_operation(operation, idle),
+                        )
+                    }
+                    None => trusted_status::BUSY,
+                }
+            }
+
+
+
+
 
             15 => fatal(),
             _ => trusted_status::INVALID_OPERATION,
@@ -436,13 +807,35 @@ extern "C" fn nrf_mpu_product_svc(psp: u32, exc: u32) -> u32 {
         f.write(result);
     }
 
+
     exc
 }
 pub(super) fn fatal() -> ! {
+
+
+
+
+
+
+
+
     super::LED.fault_latch()
 }
 #[unsafe(no_mangle)]
 extern "C" fn nrf_mpu_product_fault(psp: u32, exc: u32) {
+
+
+
+
+
+
+
+
+
+
+
+
+
     fatal()
 }
 global_asm!(

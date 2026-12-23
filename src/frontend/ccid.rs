@@ -1,3 +1,9 @@
+
+
+
+
+
+
 use super::fido_apdu::{FidoApduFrontend, NfcApduOutcome};
 use super::ingress::IngressArbiter;
 use crate::ctaphid::trusted::{TRUSTED_RESPONSE_MAX, TrustedBackend};
@@ -5,6 +11,8 @@ use crate::ctaphid::trusted::{TRUSTED_RESPONSE_MAX, TrustedBackend};
 pub const CCID_HEADER_LEN: usize = 10;
 pub const CCID_RESPONSE_MAX: usize = CCID_HEADER_LEN + TRUSTED_RESPONSE_MAX + 2;
 pub const CCID_FUNCTIONAL_DESCRIPTOR_TYPE: u8 = 0x21;
+
+
 
 pub const fn functional_descriptor(max_message_len: u32) -> [u8; 52] {
     let max_message_len = max_message_len.to_le_bytes();
@@ -88,6 +96,7 @@ const ERROR_SLOT_BUSY: u8 = 0xe0;
 const ERROR_BAD_SLOT: u8 = 0x05;
 const ERROR_CMD_NOT_SUPPORTED: u8 = 0x00;
 
+
 const ATR_T1: &[u8] = &[0x3b, 0x80, 0x01, 0x81];
 const DEFAULT_T1_PARAMETERS: [u8; 7] = [0x11, 0x10, 0x00, 0x4d, 0x00, 0xfe, 0x00];
 
@@ -96,6 +105,8 @@ pub enum CcidError {
     MessageTooShort,
     LengthMismatch,
     ResponseBufferTooSmall,
+
+    ResponseDeferred,
 }
 
 #[derive(Clone, Copy)]
@@ -113,25 +124,124 @@ struct PendingExchange {
     sequence: u8,
 }
 
-pub enum CcidApduOutcome<'a> {
-    Reply(CcidApduReply<'a>),
-    Deferred,
-    Ignored,
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CcidTransferWait {
+    slot: u8,
+    sequence: u8,
 }
 
-pub struct CcidApduReply<'a> {
-    pub data: &'a [u8],
-    pub status_word: u16,
+impl CcidTransferWait {
+
+    pub fn from_message(message: &[u8]) -> Result<Option<Self>, CcidError> {
+        let header = parse_message(message)?;
+        Ok(
+            (header.message_type == PC_TO_RDR_XFR_BLOCK && header.slot == 0).then_some(Self {
+                slot: header.slot,
+                sequence: header.sequence,
+            }),
+        )
+    }
+
+
+    pub fn write_extension(&self, response: &mut [u8]) -> Result<usize, CcidError> {
+        self.write_extension_with_status(response, ICC_STATUS_ACTIVE, 1)
+    }
+
+    fn write_extension_with_status(
+        &self,
+        response: &mut [u8],
+        icc_status: u8,
+        multiplier: u8,
+    ) -> Result<usize, CcidError> {
+        write_empty(
+            response,
+            RDR_TO_PC_DATA_BLOCK,
+            self.slot,
+            self.sequence,
+            COMMAND_STATUS_TIME_EXTENSION | icc_status,
+            multiplier,
+            0,
+        )
+    }
 }
 
-pub trait CcidApduHandler<C> {
-    fn handle_apdu<'a>(&'a mut self, context: &mut C, apdu: &[u8]) -> CcidApduOutcome<'a>;
-    fn poll_deferred<'a>(&'a mut self, context: &mut C) -> Option<CcidApduReply<'a>>;
-    fn poll_cancel(&mut self, context: &mut C);
-    fn owns_pending(&self, context: &C) -> bool;
-    fn disconnect(&mut self, context: &mut C);
-    fn cancel_exchange(&mut self, context: &mut C);
+
+pub struct CcidIoReplies;
+impl CcidIoReplies {
+
+
+    pub fn cancelled_extension(response: &mut [u8]) -> bool {
+        if response.len() != CCID_HEADER_LEN
+            || response[0] != RDR_TO_PC_DATA_BLOCK
+            || response[1..5] != [0; 4]
+            || response[5] != 0
+            || response[7] & 0xc0 != COMMAND_STATUS_TIME_EXTENSION
+        {
+            return false;
+        }
+        response[7] = COMMAND_STATUS_FAILED | ICC_STATUS_INACTIVE;
+        response[8] = ERROR_CMD_ABORTED;
+        response[9] = 0;
+        true
+    }
+
+    pub fn busy(message: &[u8], active: bool, response: &mut [u8]) -> Result<usize, CcidError> {
+        let header = parse_message(message)?;
+        write_empty(
+            response,
+            response_type(header.message_type),
+            header.slot,
+            header.sequence,
+            COMMAND_STATUS_FAILED
+                | if active {
+                    ICC_STATUS_ACTIVE
+                } else {
+                    ICC_STATUS_INACTIVE
+                },
+            if header.slot == 0 {
+                ERROR_SLOT_BUSY
+            } else {
+                ERROR_BAD_SLOT
+            },
+            0,
+        )
+    }
+
+    pub fn abort(
+        control: (u8, u8),
+        message: &[u8],
+        active: bool,
+        response: &mut [u8],
+    ) -> Result<Option<usize>, CcidError> {
+        let header = parse_message(message)?;
+        if control.0 != 0
+            || header.message_type != PC_TO_RDR_ABORT
+            || !header.payload.is_empty()
+            || (header.slot, header.sequence) != control
+        {
+            return Ok(None);
+        }
+        write_empty(
+            response,
+            RDR_TO_PC_SLOT_STATUS,
+            header.slot,
+            header.sequence,
+            if active {
+                ICC_STATUS_ACTIVE
+            } else {
+                ICC_STATUS_INACTIVE
+            },
+            0,
+            0,
+        )
+        .map(Some)
+    }
 }
+
+pub use super::apdu::{
+    ApduHandler as CcidApduHandler, ApduOutcome as CcidApduOutcome, ApduReply as CcidApduReply,
+};
 
 impl<T: TrustedBackend> CcidApduHandler<IngressArbiter<T>> for FidoApduFrontend {
     fn handle_apdu<'a>(
@@ -176,13 +286,23 @@ impl<T: TrustedBackend> CcidApduHandler<IngressArbiter<T>> for FidoApduFrontend 
     }
 }
 
+
 /// Single-slot CCID/APDU frontend; callers provide transport polling and complete response delivery.
 pub struct CcidFrontend<A = FidoApduFrontend> {
     apdu: A,
     active: bool,
     pending: Option<PendingExchange>,
+    pending_response: PendingResponse,
     abort: Option<PendingExchange>,
     parameters: [u8; 7],
+    extension_multiplier: core::num::NonZeroU8,
+}
+
+#[derive(Clone, Copy)]
+enum PendingResponse {
+    Transfer,
+    PowerOn,
+    Abort,
 }
 
 impl CcidFrontend<FidoApduFrontend> {
@@ -192,21 +312,77 @@ impl CcidFrontend<FidoApduFrontend> {
 }
 
 impl<A> CcidFrontend<A> {
+
+    pub fn init_in_place<'d>(destination: &'d mut core::mem::MaybeUninit<Self>, initialize: impl for<'a> FnOnce(&'a mut core::mem::MaybeUninit<A>) -> &'a mut A) -> &'d mut Self {
+        let pointer = destination.as_mut_ptr();
+        unsafe {
+            let apdu = &mut *core::ptr::addr_of_mut!((*pointer).apdu).cast::<core::mem::MaybeUninit<A>>();
+            let expected = apdu.as_mut_ptr();
+            assert!(core::ptr::eq(initialize(apdu), expected));
+            core::ptr::addr_of_mut!((*pointer).active).write(false);
+            core::ptr::addr_of_mut!((*pointer).pending).write(None);
+            core::ptr::addr_of_mut!((*pointer).pending_response).write(PendingResponse::Transfer);
+            core::ptr::addr_of_mut!((*pointer).abort).write(None);
+            core::ptr::addr_of_mut!((*pointer).parameters).write(DEFAULT_T1_PARAMETERS);
+            core::ptr::addr_of_mut!((*pointer).extension_multiplier).write(core::num::NonZeroU8::MIN);
+            destination.assume_init_mut()
+        }
+    }
     pub const fn with_apdu(apdu: A) -> Self {
         Self {
             apdu,
             active: false,
             pending: None,
+            pending_response: PendingResponse::Transfer,
             abort: None,
             parameters: DEFAULT_T1_PARAMETERS,
+            extension_multiplier: core::num::NonZeroU8::MIN,
         }
+    }
+
+
+    pub const fn with_extension_multiplier(mut self, multiplier: core::num::NonZeroU8) -> Self {
+        self.extension_multiplier = multiplier;
+        self
+    }
+
+    #[cfg(feature = "privileged-ccid-owner-experimental")]
+    pub(crate) fn set_extension_multiplier(&mut self, multiplier: core::num::NonZeroU8) {
+        self.extension_multiplier = multiplier;
     }
 
     pub const fn is_active(&self) -> bool {
         self.active
     }
 
-    /// Response-buffer errors may occur after APDU processing; do not blindly retry the command.
+
+    #[cfg(all(feature = "embassy-usb-transport", any(target_os = "none", test)))]
+    pub const fn has_deferred_response(&self) -> bool {
+        self.pending.is_some()
+    }
+
+
+
+    /// Continue polling a deferred response before accepting another APDU.
+    pub fn handle_message_or_defer<C>(
+        &mut self,
+        context: &mut C,
+        message: &[u8],
+        response: &mut [u8],
+    ) -> Result<Option<usize>, CcidError>
+    where
+        A: CcidApduHandler<C>,
+    {
+        match self.handle_message(context, message, response) {
+            Ok(length) => Ok(Some(length)),
+            Err(CcidError::ResponseDeferred) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+
+
+    /// Response-buffer errors may occur after APDU processing. Check transaction state before retrying.
     pub fn handle_message<C>(
         &mut self,
         context: &mut C,
@@ -233,8 +409,14 @@ impl<A> CcidFrontend<A> {
             if header.message_type == PC_TO_RDR_ABORT
                 && header.slot == abort.slot
                 && header.sequence == abort.sequence
+                && header.payload.is_empty()
             {
                 self.abort = None;
+                if self.apdu.owns_pending(context) {
+                    self.pending = Some(abort);
+                    self.pending_response = PendingResponse::Abort;
+                    return Err(CcidError::ResponseDeferred);
+                }
                 return write_empty(
                     response,
                     RDR_TO_PC_SLOT_STATUS,
@@ -260,6 +442,16 @@ impl<A> CcidFrontend<A> {
             PC_TO_RDR_ICC_POWER_ON => {
                 self.apdu.disconnect(context);
                 self.pending = None;
+                self.pending_response = PendingResponse::Transfer;
+                if self.apdu.owns_pending(context) {
+                    self.active = false;
+                    self.pending = Some(PendingExchange {
+                        slot: 0,
+                        sequence: header.sequence,
+                    });
+                    self.pending_response = PendingResponse::PowerOn;
+                    return Err(CcidError::ResponseDeferred);
+                }
                 self.active = true;
                 write_response(
                     response,
@@ -275,6 +467,7 @@ impl<A> CcidFrontend<A> {
             PC_TO_RDR_ICC_POWER_OFF => {
                 self.apdu.disconnect(context);
                 self.pending = None;
+                self.pending_response = PendingResponse::Transfer;
                 self.active = false;
                 write_empty(
                     response,
@@ -333,6 +526,8 @@ impl<A> CcidFrontend<A> {
         }
     }
 
+
+
     pub fn poll<C>(
         &mut self,
         context: &mut C,
@@ -341,23 +536,79 @@ impl<A> CcidFrontend<A> {
     where
         A: CcidApduHandler<C>,
     {
+        self.poll_with_extension(context, response, true)
+    }
+
+
+
+
+
+    pub fn poll_with_extension<C>(
+        &mut self,
+        context: &mut C,
+        response: &mut [u8],
+        emit_extension: bool,
+    ) -> Result<Option<usize>, CcidError>
+    where
+        A: CcidApduHandler<C>,
+    {
         let Some(pending) = self.pending else {
             self.apdu.poll_cancel(context);
             return Ok(None);
         };
-        if let Some(reply) = self.apdu.poll_deferred(context) {
+        if !matches!(self.pending_response, PendingResponse::Transfer) {
+            self.apdu.poll_cancel(context);
+            if self.apdu.owns_pending(context) {
+                return Ok(None);
+            }
             self.pending = None;
-            return write_apdu_reply(response, pending.slot, pending.sequence, reply).map(Some);
-        }
-        if self.apdu.owns_pending(context) {
-            return write_empty(
+            let response_kind = core::mem::replace(
+                &mut self.pending_response,
+                PendingResponse::Transfer,
+            );
+            if matches!(response_kind, PendingResponse::Abort) {
+                return write_empty(
+                    response,
+                    RDR_TO_PC_SLOT_STATUS,
+                    pending.slot,
+                    pending.sequence,
+                    self.icc_status(),
+                    0,
+                    0,
+                )
+                .map(Some);
+            }
+            self.active = true;
+            return write_response(
                 response,
                 RDR_TO_PC_DATA_BLOCK,
                 pending.slot,
                 pending.sequence,
-                COMMAND_STATUS_TIME_EXTENSION | self.icc_status(),
-                1,
+                ICC_STATUS_ACTIVE,
                 0,
+                0,
+                ATR_T1,
+            )
+            .map(Some);
+        }
+        if let Some(reply) = self.apdu.poll_deferred(context) {
+            self.pending = None;
+            let result = write_apdu_reply(response, pending.slot, pending.sequence, reply);
+            self.apdu.response_consumed(context);
+            return result.map(Some);
+        }
+        if self.apdu.owns_pending(context) {
+            if !emit_extension {
+                return Ok(None);
+            }
+            return CcidTransferWait {
+                slot: pending.slot,
+                sequence: pending.sequence,
+            }
+            .write_extension_with_status(
+                response,
+                self.icc_status(),
+                self.extension_multiplier.get(),
             )
             .map(Some);
         }
@@ -381,9 +632,27 @@ impl<A> CcidFrontend<A> {
     {
         self.apdu.disconnect(context);
         self.pending = None;
+        self.pending_response = PendingResponse::Transfer;
         self.abort = None;
         self.active = false;
     }
+
+
+    pub fn poll_cancel<C>(&mut self, context: &mut C)
+    where
+        A: CcidApduHandler<C>,
+    {
+        self.apdu.poll_cancel(context);
+    }
+
+    pub fn owns_pending<C>(&self, context: &C) -> bool
+    where
+        A: CcidApduHandler<C>,
+    {
+        self.apdu.owns_pending(context)
+    }
+
+
 
     /// Begins the control/bulk abort exchange; continue polling to settle backend cancellation.
     pub fn begin_abort<C>(&mut self, context: &mut C, slot: u8, sequence: u8) -> bool
@@ -395,6 +664,7 @@ impl<A> CcidFrontend<A> {
         }
         self.apdu.cancel_exchange(context);
         self.pending = None;
+        self.pending_response = PendingResponse::Transfer;
         self.abort = Some(PendingExchange { slot, sequence });
         true
     }
@@ -443,7 +713,11 @@ impl<A> CcidFrontend<A> {
         }
 
         match self.apdu.handle_apdu(context, header.payload) {
-            CcidApduOutcome::Reply(reply) => write_apdu_reply(response, 0, header.sequence, reply),
+            CcidApduOutcome::Reply(reply) => {
+                let result = write_apdu_reply(response, 0, header.sequence, reply);
+                self.apdu.response_consumed(context);
+                result
+            }
             CcidApduOutcome::Deferred => {
                 self.pending = Some(PendingExchange {
                     slot: 0,
@@ -455,7 +729,7 @@ impl<A> CcidFrontend<A> {
                     0,
                     header.sequence,
                     COMMAND_STATUS_TIME_EXTENSION | ICC_STATUS_ACTIVE,
-                    1,
+                    self.extension_multiplier.get(),
                     0,
                 )
             }

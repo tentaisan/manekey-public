@@ -21,13 +21,11 @@ pub(crate) fn h256_xof(v: &[&[u8]]) -> impl XofReader {
 
 
 
-
 pub(crate) fn g128_xof(v: &[&[u8]]) -> impl XofReader {
     let mut hasher = Shake128::default();
     v.iter().for_each(|b| hasher.update(b));
     hasher.finalize_xof()
 }
-
 
 
 
@@ -109,9 +107,12 @@ pub(crate) fn sample_in_ball<const CTEST: bool>(tau: i32, rho: &[u8]) -> R {
 
 
 
-
 pub(crate) fn rej_ntt_poly<const CTEST: bool>(rhos: &[&[u8]]) -> T {
-    debug_assert_eq!(rhos.iter().map(|&i| i.len()).sum::<usize>(), 272 / 8, "Alg 30: bad rho size");
+    debug_assert_eq!(
+        rhos.iter().map(|&i| i.len()).sum::<usize>(),
+        272 / 8,
+        "Alg 30: bad rho size"
+    );
     let mut a_hat = T0;
 
     // 1: j ← 0
@@ -156,9 +157,12 @@ pub(crate) fn rej_ntt_poly<const CTEST: bool>(rhos: &[&[u8]]) -> T {
 
 
 
-
 pub(crate) fn rej_bounded_poly<const CTEST: bool>(eta: i32, rhos: &[&[u8]]) -> R {
-    debug_assert_eq!(rhos.iter().map(|&i| i.len()).sum::<usize>(), 528 / 8, "Alg 31: bad rho size");
+    debug_assert_eq!(
+        rhos.iter().map(|&i| i.len()).sum::<usize>(),
+        528 / 8,
+        "Alg 31: bad rho size"
+    );
     let mut z = [0u8];
     let mut a = R0;
 
@@ -222,7 +226,6 @@ pub(crate) fn rej_bounded_poly<const CTEST: bool>(eta: i32, rhos: &[&[u8]]) -> R
 
 
 
-
 #[allow(clippy::cast_possible_truncation)] // s and r as u8
 pub(crate) fn expand_a<const CTEST: bool, const K: usize, const L: usize>(
     rho: &[u8; 32],
@@ -243,7 +246,8 @@ pub(crate) fn expand_a<const CTEST: bool, const K: usize, const L: usize>(
 
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn expand_a_into<const CTEST: bool, const K: usize, const L: usize>(
-    rho: &[u8; 32], cap_a_hat: &mut [[T; L]; K],
+    rho: &[u8; 32],
+    cap_a_hat: &mut [[T; L]; K],
 ) {
     for (r, row) in cap_a_hat.iter_mut().enumerate() {
         for (s, polynomial) in row.iter_mut().enumerate() {
@@ -261,10 +265,12 @@ pub(crate) fn expand_a_into<const CTEST: bool, const K: usize, const L: usize>(
 
 
 
-
 #[allow(clippy::cast_possible_truncation)] // r and r+L
 pub(crate) fn expand_s_into<const CTEST: bool, const K: usize, const L: usize>(
-    eta: i32, rho: &[u8; 64], s1: &mut [R; L], s2: &mut [R; K],
+    eta: i32,
+    rho: &[u8; 64],
+    s1: &mut [R; L],
+    s2: &mut [R; K],
 ) {
     //
     // 1: for r from 0 to ℓ − 1 do
@@ -282,10 +288,15 @@ pub(crate) fn expand_s_into<const CTEST: bool, const K: usize, const L: usize>(
     }
 
     // 7: return (s_1 , s_2)
-    debug_assert!(s1.iter().all(|r| is_in_range(r, eta, eta)), "Alg 33: s1 out of range");
-    debug_assert!(s2.iter().all(|r| is_in_range(r, eta, eta)), "Alg 33: s2 out of range");
+    debug_assert!(
+        s1.iter().all(|r| is_in_range(r, eta, eta)),
+        "Alg 33: s1 out of range"
+    );
+    debug_assert!(
+        s2.iter().all(|r| is_in_range(r, eta, eta)),
+        "Alg 33: s2 out of range"
+    );
 }
-
 
 
 
@@ -328,7 +339,12 @@ pub(crate) fn expand_mask<const L: usize>(gamma1: i32, rho: &[u8; 64], mu: u16) 
 }
 
 
-pub(crate) fn expand_mask_into<const L: usize>(gamma1: i32, rho: &[u8; 64], mu: u16, y: &mut [R; L]) {
+pub(crate) fn expand_mask_into<const L: usize>(
+    gamma1: i32,
+    rho: &[u8; 64],
+    mu: u16,
+    y: &mut [R; L],
+) {
     let mut v = [0u8; 32 * 20];
     let c = 1 + bit_length(gamma1 - 1);
     debug_assert!((c == 18) || (c == 20), "Alg 34: illegal c");
@@ -336,15 +352,14 @@ pub(crate) fn expand_mask_into<const L: usize>(gamma1: i32, rho: &[u8; 64], mu: 
         let n = mu + r;
         let mut xof = h256_xof(&[rho, &n.to_le_bytes()]);
         xof.read(&mut v);
-        y[r as usize] = bit_unpack(&v[0..32 * c], gamma1 - 1, gamma1)
-            .expect("Alg 34: try_from2 fail");
+        y[r as usize] =
+            bit_unpack(&v[0..32 * c], gamma1 - 1, gamma1).expect("Alg 34: try_from2 fail");
     }
     debug_assert!(
         y.iter().all(|r| is_in_range(r, gamma1 - 1, gamma1)),
         "Alg 34: s coeff out of range"
     );
 }
-
 
 
 pub(crate) fn hash_message(message: &[u8], ph: &Ph, phm: &mut [u8; 64]) -> ([u8; 11], usize) {

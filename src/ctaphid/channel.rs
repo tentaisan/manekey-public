@@ -1,36 +1,78 @@
+
+
+
+
+
+
+
+
+
 use crate::ctaphid::{Packet, descriptor::REPORT_SIZE};
+
 
 pub const INIT_HEADER_SIZE: usize = 7;
 
+
 pub const CONT_HEADER_SIZE: usize = 5;
+
 
 pub const INIT_PAYLOAD_SIZE: usize = REPORT_SIZE - INIT_HEADER_SIZE;
 
+
 pub const CONT_PAYLOAD_SIZE: usize = REPORT_SIZE - CONT_HEADER_SIZE;
 
-#[cfg(feature = "experimental-large-message-buffers")]
+
+
+
+
+#[cfg(feature = "host-signature-buffers")]
+pub const MAX_MESSAGE_SIZE: usize = 7609;
+#[cfg(all(
+    feature = "experimental-large-message-buffers",
+    not(feature = "host-signature-buffers")
+))]
 pub const MAX_MESSAGE_SIZE: usize = 4096;
 #[cfg(all(
     not(feature = "experimental-large-message-buffers"),
+    not(feature = "host-signature-buffers"),
     not(feature = "ctaphid-small-message-buffers")
 ))]
 pub const MAX_MESSAGE_SIZE: usize = 1024;
 #[cfg(all(
     not(feature = "experimental-large-message-buffers"),
+    not(feature = "host-signature-buffers"),
     feature = "ctaphid-small-message-buffers"
 ))]
 pub const MAX_MESSAGE_SIZE: usize = 384;
 
-#[cfg(feature = "experimental-large-message-buffers")]
+
+
+
+#[cfg(feature = "host-signature-buffers")]
+pub const MAX_REQUEST_SIZE: usize = 2048;
+#[cfg(all(
+    feature = "experimental-large-message-buffers",
+    not(feature = "host-signature-buffers")
+))]
 pub const MAX_REQUEST_SIZE: usize = 1024;
-#[cfg(not(feature = "experimental-large-message-buffers"))]
+#[cfg(not(any(
+    feature = "experimental-large-message-buffers",
+    feature = "host-signature-buffers"
+)))]
 pub const MAX_REQUEST_SIZE: usize = MAX_MESSAGE_SIZE;
+
+
+
+
+
+
 
 pub const TRANSACTION_TIMEOUT_TICKS: u8 = 30;
 
 #[derive(Debug)]
 
 pub enum ChannelError {
+
     InvalidLen,
 
     InvalidSeq,
@@ -39,6 +81,7 @@ pub enum ChannelError {
 
     MessageTimeout,
 }
+
 
 /// Single-message bounded reassembly; state reset does not erase payload bytes.
 pub struct Channel {
@@ -54,7 +97,9 @@ pub struct Channel {
     elapsed_ticks: u8,
 }
 
+
 pub struct Message<'a> {
+
     pub cid: u32,
 
     pub cmd: u8,
@@ -63,6 +108,13 @@ pub struct Message<'a> {
 }
 
 impl Channel {
+
+    pub fn is_assembling(&self) -> bool {
+        self.assembling
+    }
+
+
+
     pub const fn new() -> Self {
         Self {
             cid: 0,
@@ -75,6 +127,10 @@ impl Channel {
             elapsed_ticks: 0,
         }
     }
+
+
+
+
 
     /// Advances one timeout tick; the caller controls polling cadence.
     pub fn poll_timeout(&mut self) -> Option<u32> {
@@ -92,6 +148,9 @@ impl Channel {
         Some(self.cid)
     }
 
+
+
+
     /// Requires report-sized packet payload slices, as produced by parse_packet.
     /// Short manually constructed payloads may panic.
     pub fn push<'a>(&'a mut self, pkt: Packet<'_>) -> Result<Option<Message<'a>>, ChannelError> {
@@ -106,6 +165,7 @@ impl Channel {
                     if cid != self.cid {
                         return Err(ChannelError::ChannelBusy);
                     }
+
 
                     self.assembling = false;
                 }

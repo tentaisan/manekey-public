@@ -1,0 +1,205 @@
+[package]
+name = "esp32h2"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+internal-uart = ["client-pin-flash", "flash-managed-keys"]
+client-pin-flash = ["shared-flash"]
+shared-flash = ["dep:embassy-sync", "dep:static_cell", "dep:esp-storage", "dep:embedded-storage"]
+flash-managed-keys = ["client-pin-flash"]
+ml-dsa-mldsa-native-backend = ["manekey/trusted-boundary-ml-dsa-mldsa-native-experimental"]
+ble = ["internal-uart", "dep:embassy-executor", "dep:embassy-futures", "dep:embassy-time", "dep:esp-alloc", "dep:esp-radio", "dep:esp-rtos", "dep:heapless", "dep:log", "dep:trouble-host", "esp-println/log-04"]
+h2-ap-hw-ecc = ["ap-three-app-base", "manekey/p256-external-point", "dep:subtle", "dep:zeroize"]
+h2-pmp-experimental = []
+ble-security = ["ble", "trouble-host/security", "trouble-host/log"]
+ble-bonded-only = ["ble-security"]
+ble-dual-task = ["ble-bonded-only"]
+ap-object-media = ["dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-piv-media = ["ap-object-media", "manekey-platform-support/piv-media", "manekey-platform-support/object-snapshot-heap"]
+ap-openpgp-ecc-media = ["ap-object-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap"]
+ap-ecc-composite = ["ap-piv-media", "ap-openpgp-ecc-media", "manekey-platform-support/composite-media", "manekey/object-mailbox"]
+ap-three-app-base = ["ble-security", "ap-ecc-composite", "flash-managed-keys", "manekey-platform-support/object-snapshot-compact-experimental"]
+ap-three-app-setup = ["ble-security", "ap-ecc-composite", "dep:zeroize", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-batch-maintenance"]
+h2-setup = ["ap-three-app-setup"]
+pmp-ap-media = []
+h2-pmp-three-app = ["h2-pmp-experimental", "pmp-ap-media", "internal-uart", "ap-ecc-composite", "dep:esp-alloc", "esp-alloc/esp32h2", "manekey-platform-support/object-snapshot-compact-experimental", "manekey/riscv-ecall-backend", "manekey/riscv-pmp-event-mailbox"]
+h2-pmp-three-app-ml-dsa = ["h2-pmp-three-app", "ml-dsa-mldsa-native-backend"]
+log-none = []
+
+[dependencies]
+nb = "1"
+
+[dependencies.embassy-executor]
+version = "0.10"
+optional = true
+
+[dependencies.embassy-futures]
+version = "0.1"
+optional = true
+
+[dependencies.embassy-time]
+version = "0.5"
+optional = true
+
+[dependencies.esp-alloc]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+optional = true
+
+[dependencies.esp-radio]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+optional = true
+features = ["esp32h2", "ble", "log-04", "unstable"]
+
+[dependencies.esp-rtos]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+optional = true
+features = ["esp32h2", "embassy", "esp-alloc", "esp-radio", "log-04"]
+
+[dependencies.heapless]
+version = "0.9"
+optional = true
+
+[dependencies.log]
+version = "0.4"
+optional = true
+
+[dependencies.trouble-host]
+version = "=0.7.0"
+optional = true
+features = ["default-packet-pool-mtu-255", "derive", "scan"]
+
+[dependencies.embassy-sync]
+version = "0.7"
+optional = true
+
+[dependencies.static_cell]
+version = "2"
+optional = true
+
+[dependencies.embedded-storage]
+version = "0.3"
+optional = true
+
+[dependencies.esp-storage]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+features = ["esp32h2", "bytewise-read"]
+optional = true
+
+[dependencies.esp-hal]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32h2", "rt", "unstable"]
+
+[dependencies.esp-backtrace]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32h2", "panic-handler", "println"]
+
+[dependencies.esp-bootloader-esp-idf]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32h2"]
+
+[dependencies.esp-println]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32h2", "jtag-serial", "critical-section"]
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
+[dependencies.subtle]
+version = "2"
+default-features = false
+optional = true
+
+[profile.release]
+codegen-units = 1
+debug = 2
+incremental = false
+lto = "fat"
+opt-level = 3
+panic = "abort"
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(feature, values(\"crypto-rsa-diagnostics\", \"ml-dsa-runtime-diagnostics\", \"ml-dsa-fips204-backend\", \"log-uart\", \"ble-dual-core\", \"multicore-flash\", \"experimental-ml-dsa-fips204\", \"experimental-ml-dsa-mldsa-native\", \"ble-boot-diagnostics\"))"]
+
+[patch.crates-io.embassy-embedded-hal]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-executor]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-executor-macros]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-futures]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-hal-internal]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-sync]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time-driver]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time-queue-utils]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[[bin]]
+name = "esp32h2_pmp_three_app"
+path = "src/bin/esp32h2_pmp_three_app.rs"
+required-features = ["h2-pmp-three-app"]
+
+[[bin]]
+name = "esp32h2_ble_internal_uart_fido"
+path = "src/bin/esp32h2_ble_internal_uart_fido.rs"
+required-features = ["ble-bonded-only"]
+
+[[bin]]
+name = "esp32h2_3ap_setup"
+path = "src/bin/esp32h2_3ap_setup.rs"
+required-features = ["h2-setup"]

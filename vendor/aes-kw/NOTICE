@@ -1,0 +1,6 @@
+RustCrypto aes-kw 0.3.1 is from the RustCrypto key-wraps project at
+revision a61a8a2dbcae19f1c0a5478f02a82a528f6d1a18.
+
+The original MIT and Apache-2.0 license texts accompany this source.
+ManeKey added in-place AES Key Wrap operations with buffer clearing and
+adjusted the package for use as a local dependency.

@@ -1,0 +1,9 @@
+/* Shared software PSA configuration for BLE. */
+#ifndef MANEKEY_MG24_PSA_BLE_CONFIG_H
+#define MANEKEY_MG24_PSA_BLE_CONFIG_H
+#define MBEDTLS_PSA_CRYPTO_C
+#define MBEDTLS_CIPHER_C
+#define MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG
+#define MBEDTLS_PSA_CRYPTO_CONFIG
+#define MBEDTLS_PSA_CRYPTO_CONFIG_FILE "psa_ble_wants.h"
+#endif

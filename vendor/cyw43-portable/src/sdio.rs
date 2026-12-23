@@ -1,3 +1,4 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 use core::mem;
 
 use aligned::{A4, Aligned};
@@ -87,7 +88,10 @@ where
             Word::U32 => self.read32(FUNC_BACKPLANE, bus_addr).await,
         };
 
-        trace!("backplane_readn addr = {:08x} len = {} val = {:08x}", addr, word, val);
+        trace!(
+            "backplane_readn addr = {:08x} len = {} val = {:08x}",
+            addr, word, val
+        );
 
         self.backplane_set_window(CHIPCOMMON_BASE_ADDRESS).await;
 
@@ -95,7 +99,10 @@ where
     }
 
     async fn backplane_writen(&mut self, addr: u32, val: u32, word: Word) {
-        trace!("backplane_writen addr = {:08x} len = {} val = {:08x}", addr, word, val);
+        trace!(
+            "backplane_writen addr = {:08x} len = {} val = {:08x}",
+            addr, word, val
+        );
 
         self.backplane_set_window(addr).await;
 
@@ -105,8 +112,14 @@ where
         }
 
         match word {
-            Word::U8 => self.write8(FUNC_BACKPLANE, bus_addr, val.try_into().unwrap()).await,
-            Word::U16 => self.write16(FUNC_BACKPLANE, bus_addr, val.try_into().unwrap()).await,
+            Word::U8 => {
+                self.write8(FUNC_BACKPLANE, bus_addr, val.try_into().unwrap())
+                    .await
+            }
+            Word::U16 => {
+                self.write16(FUNC_BACKPLANE, bus_addr, val.try_into().unwrap())
+                    .await
+            }
             Word::U32 => self.write32(FUNC_BACKPLANE, bus_addr, val).await,
         };
 
@@ -143,7 +156,12 @@ where
         self.backplane_window = new_window;
     }
 
-    async fn cmd53_write(&mut self, func: u8, addr: u32, buf: &Aligned<A4, [u8]>) -> crate::Result<()> {
+    async fn cmd53_write(
+        &mut self,
+        func: u8,
+        addr: u32,
+        buf: &Aligned<A4, [u8]>,
+    ) -> crate::Result<()> {
         self.sdio
             .cmd53_write::<BLOCK_SIZE>(func, addr, buf)
             .await
@@ -151,7 +169,12 @@ where
             .ctx("cmd53 write failed")
     }
 
-    async fn cmd53_read(&mut self, func: u8, addr: u32, buf: &mut Aligned<A4, [u8]>) -> crate::Result<()> {
+    async fn cmd53_read(
+        &mut self,
+        func: u8,
+        addr: u32,
+        buf: &mut Aligned<A4, [u8]>,
+    ) -> crate::Result<()> {
         self.sdio
             .cmd53_read::<BLOCK_SIZE>(func, addr, buf)
             .await
@@ -179,7 +202,8 @@ where
         // set up backplane
         try_until(
             async || {
-                self.write8(FUNC_BUS, CCCR_IO_ENABLE, SDIO_FUNC_ENABLE_1 as u8).await;
+                self.write8(FUNC_BUS, CCCR_IO_ENABLE, SDIO_FUNC_ENABLE_1 as u8)
+                    .await;
 
                 self.read8(FUNC_BUS, CCCR_IO_ENABLE).await as u32 == SDIO_FUNC_ENABLE_1
             },
@@ -193,7 +217,8 @@ where
         // Set the block size
         try_until(
             async || {
-                self.write8(FUNC_BUS, SDIOD_CCCR_BLKSIZE_0, SDIO_64B_BLOCK as u8).await;
+                self.write8(FUNC_BUS, SDIOD_CCCR_BLKSIZE_0, SDIO_64B_BLOCK as u8)
+                    .await;
 
                 self.read8(FUNC_BUS, SDIOD_CCCR_BLKSIZE_0).await as u32 == SDIO_64B_BLOCK
             },
@@ -202,7 +227,8 @@ where
         .await
         .ctx("timeout while setting block size")?;
 
-        self.write8(FUNC_BUS, SDIOD_CCCR_BLKSIZE_0, SDIO_64B_BLOCK as u8).await;
+        self.write8(FUNC_BUS, SDIOD_CCCR_BLKSIZE_0, SDIO_64B_BLOCK as u8)
+            .await;
         self.write8(FUNC_BUS, SDIOD_CCCR_F1BLKSIZE_0, SDIO_64B_BLOCK as u8)
             .await;
         self.write8(FUNC_BUS, SDIOD_CCCR_F2BLKSIZE_0, SDIO_64B_BLOCK as u8)
@@ -247,7 +273,12 @@ where
         self.cmd53_write(FUNC_WLAN, 0, &buf[4..]).await
     }
 
-    async fn bp_read(&mut self, mut addr: u32, mut data: &mut [u8], buf: &mut Aligned<A4, [u8]>) -> crate::Result<()> {
+    async fn bp_read(
+        &mut self,
+        mut addr: u32,
+        mut data: &mut [u8],
+        buf: &mut Aligned<A4, [u8]>,
+    ) -> crate::Result<()> {
         trace!("bp_read addr = {:08x}, len = {}", addr, data.len());
 
         // It seems the HW force-aligns the addr
@@ -284,7 +315,12 @@ where
         Ok(())
     }
 
-    async fn bp_write(&mut self, mut addr: u32, mut data: &[u8], buf: &mut Aligned<A4, [u8]>) -> crate::Result<()> {
+    async fn bp_write(
+        &mut self,
+        mut addr: u32,
+        mut data: &[u8],
+        buf: &mut Aligned<A4, [u8]>,
+    ) -> crate::Result<()> {
         trace!("bp_write addr = {:08x}, len = {}", addr, data.len());
 
         // It seems the HW force-aligns the addr

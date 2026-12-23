@@ -4,6 +4,7 @@ use core::cell::RefCell;
 #[cfg(feature = "usb-ccid-experimental")]
 use embassy_futures::select::{Either, select};
 
+
 #[cfg(feature = "up-gpio15")]
 use embassy_rp::gpio::{Input, Pull};
 #[cfg(feature = "chip-rp235xa")]
@@ -63,8 +64,12 @@ use manekey::ctaphid::entropy::HmacDrbgEntropy;
 #[cfg(feature = "rp-ml-dsa-credential-experimental")]
 use manekey::ctaphid::key_store::AdditionalSignaturePrivateKeyStore;
 
+
+
+
 #[cfg(all())]
 use manekey::ctaphid::pin_uv_auth::JournaledPinUvAuthStorage;
+
 
 #[cfg(feature = "pin-storage-volatile")]
 use manekey::ctaphid::pin_uv_auth::VolatilePinUvAuthStorage;
@@ -85,9 +90,15 @@ use manekey::ctaphid::trusted::{TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX};
 use manekey::ctaphid::user_verification::AlwaysVerified;
 #[cfg(not(feature = "uv-always-verified"))]
 use manekey::ctaphid::user_verification::UnavailableUserVerification;
-#[cfg(all(any(all(), feature = "pin-storage-volatile"), feature = "chip-rp2040"))]
+#[cfg(all(
+    any(all(), feature = "pin-storage-volatile"),
+    feature = "chip-rp2040"
+))]
 type SelectedClientPinCrypto = manekey::ctaphid::crypto::SoftwareClientPinCrypto;
-#[cfg(all(any(all(), feature = "pin-storage-volatile"), feature = "chip-rp235xa"))]
+#[cfg(all(
+    any(all(), feature = "pin-storage-volatile"),
+    feature = "chip-rp235xa"
+))]
 type SelectedClientPinCrypto = manekey_rp::platform::rp2350::crypto::ClientPinCrypto;
 #[cfg(feature = "usb-ccid-experimental")]
 use manekey::frontend::ccid::{CCID_RESPONSE_MAX, CcidFrontend};
@@ -110,6 +121,10 @@ use manekey_rp::platform::rp::entropy::RoscEntropy;
 #[cfg(feature = "dual-core-transport")]
 use manekey_rp::platform::rp::mailbox::PollingMailboxTransport;
 
+
+
+
+
 #[cfg(all(
     feature = "dual-core-transport",
     feature = "rp2350-ml-dsa-credential-experimental"
@@ -128,6 +143,22 @@ pub const DUAL_CORE_WORKER_STACK_SIZE: usize = 160 * 1024;
 ))]
 pub const DUAL_CORE_WORKER_STACK_SIZE: usize = 64 * 1024;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(all(
     all(),
     not(feature = "usb-ccid-experimental"),
@@ -137,11 +168,17 @@ pub const DUAL_CORE_WORKER_STACK_SIZE: usize = 64 * 1024;
     ))
 ))]
 use manekey_rp::platform::rp::storage::SharedFlashBackedStorage;
-#[cfg(all(all(), not(feature = "dual-core-core0-flash-service")))]
+#[cfg(all(
+    all(),
+    not(feature = "dual-core-core0-flash-service")
+))]
 use manekey_rp::platform::rp::storage::{
     SharedFlashStorage, SharedPinUvAuthFlashStorage, SharedRpFlash,
 };
-#[cfg(all(feature = "dual-core-core0-flash-service", all()))]
+#[cfg(all(
+    feature = "dual-core-core0-flash-service",
+    all()
+))]
 use manekey_rp::platform::rp::storage_mailbox::Core0FlashPinUvAuthStorageClient;
 #[cfg(feature = "dual-core-core0-flash-service")]
 use manekey_rp::platform::rp::storage_mailbox::Core0FlashStorageClient;
@@ -158,6 +195,7 @@ use manekey_rp::platform::rp::user_interface::{Core0BootselPresence, core0_boots
 use manekey_rp::platform::rp::user_interface::{RpBootselPresence, rp_bootsel_presence};
 #[cfg(feature = "chip-rp235xa")]
 use manekey_rp::platform::rp2350::entropy::Rp2350Trng;
+
 
 use static_cell::StaticCell;
 
@@ -212,7 +250,10 @@ compile_error!("build the Non-secure image with --bin tz-nonsecure");
 #[cfg(feature = "trustzone-product-runtime")]
 compile_error!("build the TrustZone Secure image with --bin tz-secure");
 
-#[cfg(not(any(feature = "key-storage-flash", any())))]
+
+
+
+#[cfg(not(any(feature = "key-storage-flash", any()                          )))]
 compile_error!("select a private key storage provider");
 
 #[cfg(all(feature = "rp2350-sha256-accelerator", not(feature = "chip-rp235xa")))]
@@ -286,7 +327,13 @@ pub type SelectedEntropySource = HmacDrbgEntropy<RoscEntropy>;
 #[cfg(feature = "chip-rp235xa")]
 pub type SelectedEntropySource = HmacDrbgEntropy<Rp2350Trng<'static, peripherals::TRNG>>;
 
-#[cfg(all(all(), not(feature = "dual-core-transport")))]
+
+
+
+#[cfg(all(
+    all(),
+    not(feature = "dual-core-transport")
+))]
 type SelectedKeyMedia =
     manekey_rp::platform::rp::managed_flash::SharedManagedKeyFlashStorage<'static>;
 #[cfg(all(all(), feature = "dual-core-transport"))]
@@ -300,6 +347,15 @@ type SelectedKeyHash = manekey::ctaphid::hash::SoftwareSha256;
 #[cfg(all(all(), feature = "chip-rp235xa"))]
 type SelectedKeyHash = manekey_rp::platform::rp2350::crypto::Hash;
 
+
+
+
+
+
+
+
+
+
 #[cfg(not(feature = "rp-ml-dsa-credential-experimental"))]
 pub type SelectedPrivateKeyStore = SelectedClassicalPrivateKeyStore;
 
@@ -309,19 +365,32 @@ pub type SelectedPrivateKeyStore = AdditionalSignaturePrivateKeyStore<
     super::rp_ml_dsa_experimental::TracingMlDsa44,
 >;
 
-#[cfg(all(all(), not(feature = "dual-core-core0-flash-service")))]
+#[cfg(all(
+    all(),
+    not(feature = "dual-core-core0-flash-service")
+))]
 pub type SelectedPinUvAuthProvider = StoredPinUvAuthProvider<
     JournaledPinUvAuthStorage<SharedPinUvAuthFlashStorage<'static>>,
     SelectedClientPinCrypto,
     RpEmbassyTokenClock,
 >;
 
-#[cfg(all(all(), feature = "dual-core-core0-flash-service"))]
+#[cfg(all(
+    all(),
+    feature = "dual-core-core0-flash-service"
+))]
 pub type SelectedPinUvAuthProvider = StoredPinUvAuthProvider<
     JournaledPinUvAuthStorage<Core0FlashPinUvAuthStorageClient<'static>>,
     SelectedClientPinCrypto,
     RpEmbassyTokenClock,
 >;
+
+
+
+
+
+
+
 
 #[cfg(any(all(), feature = "pin-storage-volatile"))]
 #[derive(Clone, Copy)]
@@ -344,6 +413,16 @@ impl PinUvAuthTokenClock for RpEmbassyTokenClock {
 ))]
 pub type SelectedCredentialStorage = SharedFlashBackedStorage<'static>;
 
+
+
+
+
+
+
+
+
+
+
 #[cfg(all(
     all(),
     any(
@@ -353,6 +432,16 @@ pub type SelectedCredentialStorage = SharedFlashBackedStorage<'static>;
     not(feature = "dual-core-core0-flash-service")
 ))]
 pub type SelectedCredentialStorageBackend = SharedFlashStorage<'static>;
+
+
+
+
+
+
+
+
+
+
 
 #[cfg(feature = "dual-core-core0-flash-service")]
 pub type SelectedCredentialStorageBackend = Core0FlashStorageClient<'static>;
@@ -405,6 +494,7 @@ pub type SelectedDirectCcidDispatcher = TrustedDispatcher<
 ))]
 pub type SharedDirectIngressArbiter =
     Mutex<ThreadModeRawMutex, RefCell<IngressArbiter<SelectedDirectCcidDispatcher>>>;
+
 
 #[cfg(feature = "single-core-task-transport")]
 type SelectedMailboxClientTransport =
@@ -488,6 +578,8 @@ pub fn selected_presence_observer(
     UiPresenceObserver::new(DefmtPresenceObserver, RpGpio25Led::new(pin_25))
 }
 
+
+
 #[cfg(all(feature = "board-ui-experimental", feature = "dual-core-transport"))]
 static CORE0_UI_STATUS: AtomicUiStatus = AtomicUiStatus::new();
 
@@ -536,6 +628,11 @@ where
         .expect("seed HMAC-DRBG from RP2350 TRNG")
 }
 
+
+
+
+
+
 #[cfg(all())]
 /// Exclusive journal/hash owner; require real entropy and a live sole core0 Flash service for mailbox media.
 pub fn selected_managed_private_key_store<R: manekey::ctaphid::storage::StorageBackend>(
@@ -567,6 +664,46 @@ pub fn selected_managed_private_key_store<R: manekey::ctaphid::storage::StorageB
     wrap_private_key_store(keys)
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(not(feature = "rp-ml-dsa-credential-experimental"))]
 fn wrap_private_key_store(store: SelectedClassicalPrivateKeyStore) -> SelectedPrivateKeyStore {
     store
@@ -580,16 +717,25 @@ fn wrap_private_key_store(store: SelectedClassicalPrivateKeyStore) -> SelectedPr
     )
 }
 
-#[cfg(all(all(), not(feature = "dual-core-core0-flash-service")))]
+#[cfg(all(
+    all(),
+    not(feature = "dual-core-core0-flash-service")
+))]
 pub fn selected_pin_uv_auth(flash: &'static SharedRpFlash<'static>) -> SelectedPinUvAuthProvider {
-    StoredPinUvAuthProvider::new_with_crypto_and_clock(
+    let provider = StoredPinUvAuthProvider::new_with_crypto_and_clock(
         JournaledPinUvAuthStorage::new(SharedPinUvAuthFlashStorage::new(flash)),
         selected_client_pin_crypto(),
         RpEmbassyTokenClock,
-    )
+    );
+    #[cfg(feature = "pin-policy-experimental")]
+    let provider = provider.with_pin_policy().with_reset_window(0);
+    provider
 }
 
-#[cfg(all(all(), feature = "dual-core-core0-flash-service"))]
+#[cfg(all(
+    all(),
+    feature = "dual-core-core0-flash-service"
+))]
 pub fn selected_core0_pin_uv_auth(
     endpoint: &'static MailboxEndpoint<CORE0_FLASH_REQUEST_MAX, CORE0_FLASH_RESPONSE_MAX>,
 ) -> SelectedPinUvAuthProvider {
@@ -600,6 +746,15 @@ pub fn selected_core0_pin_uv_auth(
     )
 }
 
+
+
+
+
+
+
+
+
+
 #[cfg(any(all(), feature = "pin-storage-volatile"))]
 /// Dispatcher-only initialized SHA owner on RP2350; sharing the provider does not serialize hardware access.
 fn selected_client_pin_crypto() -> SelectedClientPinCrypto {
@@ -607,13 +762,22 @@ fn selected_client_pin_crypto() -> SelectedClientPinCrypto {
     return manekey::ctaphid::crypto::SoftwareClientPinCrypto;
     #[cfg(feature = "chip-rp235xa")]
     {
+
         #[cfg(feature = "rp2350-sha256-accelerator")]
         assert!(unsafe { manekey_rp::platform::rp2350::crypto::sha256_known_answers() });
         unsafe { manekey_rp::platform::rp2350::crypto::client_pin_crypto() }
     }
 }
 
-#[cfg(all(all(), not(feature = "dual-core-core0-flash-service")))]
+
+
+
+
+
+#[cfg(all(
+    all(),
+    not(feature = "dual-core-core0-flash-service")
+))]
 pub fn selected_storage(
     flash: &'static SharedRpFlash<'static>,
 ) -> manekey::ctaphid::storage::Storage<SharedFlashStorage<'static>> {
@@ -689,6 +853,7 @@ pub struct RpCompositeUsb {
     pub hid: RpHidTransport,
     pub ccid: RpCcidTransport,
 }
+
 
 #[cfg(all(feature = "usb-ccid-experimental",))]
 /// Build once with exclusive USB ownership and serialized shared ingress; fixed serial is not a device identity.

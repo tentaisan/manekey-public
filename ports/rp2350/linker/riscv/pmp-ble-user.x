@@ -2,7 +2,7 @@ ENTRY(__pmp_user_entry);
 
 MEMORY {
     FLASH : ORIGIN = 0x10100000, LENGTH = 1M
-    RAM   : ORIGIN = 0x20040000, LENGTH = 256K
+    RAM   : ORIGIN = 0x20040000 + (DEFINED(__pmp_3ap_extra_ram) ? __pmp_3ap_extra_ram : 0), LENGTH = 256K - (DEFINED(__pmp_3ap_extra_ram) ? __pmp_3ap_extra_ram : 0)
 }
 
 PROVIDE(_stack_start = ORIGIN(RAM) + LENGTH(RAM));
@@ -58,10 +58,10 @@ SECTIONS {
 
 ASSERT(ORIGIN(FLASH) == 0x10100000, "PMP user FLASH origin changed");
 ASSERT(ORIGIN(FLASH) + LENGTH(FLASH) == 0x10200000, "PMP user FLASH partition changed");
-ASSERT(ORIGIN(RAM) == 0x20040000, "PMP user RAM origin changed");
+ASSERT(ORIGIN(RAM) == 0x20040000 + (DEFINED(__pmp_3ap_extra_ram) ? __pmp_3ap_extra_ram : 0), "PMP user RAM origin changed");
 ASSERT(ORIGIN(RAM) + LENGTH(RAM) == 0x20080000, "PMP user RAM partition changed");
-ASSERT(__pmp_shared_abi_start == 0x20040000, "PMP shared ABI origin changed");
-ASSERT(__pmp_shared_abi_end == 0x20041000, "PMP shared ABI size changed");
+ASSERT(__pmp_shared_abi_start == ORIGIN(RAM), "PMP shared ABI origin changed");
+ASSERT(__pmp_shared_abi_end == ORIGIN(RAM) + 4096, "PMP shared ABI size changed");
 ASSERT(_sdata >= __pmp_shared_abi_end, "PMP user data overlaps shared ABI");
 ASSERT(_sdata % 32 == 0 && _edata % 32 == 0, "PMP user .data must be 32-byte aligned");
 ASSERT(_sbss % 32 == 0 && _ebss % 32 == 0, "PMP user .bss must be 32-byte aligned");

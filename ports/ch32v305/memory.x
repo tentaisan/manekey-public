@@ -1,0 +1,15 @@
+/* Only the qualified 128 KiB user range; additional views are not storage. */
+MEMORY
+{
+    CODE (rx)  : ORIGIN = 0x00000000, LENGTH = __ch32v305_app_bytes
+    USR  (rwx) : ORIGIN = 0x08000000, LENGTH = __ch32v305_app_bytes
+    EXT  (rx)  : ORIGIN = 0x00020000, LENGTH = 96K
+    RAM  (rwx) : ORIGIN = 0x20000000, LENGTH = 32K
+}
+REGION_ALIAS("FLASH", CODE);
+REGION_ALIAS("REGION_TEXT", CODE);
+REGION_ALIAS("REGION_RODATA", CODE);
+REGION_ALIAS("REGION_DATA", RAM);
+REGION_ALIAS("REGION_BSS", RAM);
+REGION_ALIAS("REGION_HEAP", RAM);
+REGION_ALIAS("REGION_STACK", RAM);

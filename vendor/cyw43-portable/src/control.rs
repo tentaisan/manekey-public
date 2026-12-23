@@ -1,3 +1,4 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 use core::cmp::{max, min};
 use core::iter::zip;
 use core::sync::atomic::AtomicBool;
@@ -216,8 +217,13 @@ impl<'a> Control<'a> {
             buf[0..8].copy_from_slice(b"clmload\x00");
             buf[8..20].copy_from_slice(header.to_bytes());
             buf[20..][..chunk.len()].copy_from_slice(chunk);
-            self.ioctl(IoctlType::Set, Ioctl::SetVar, 0, &mut buf[..8 + 12 + chunk.len()])
-                .await;
+            self.ioctl(
+                IoctlType::Set,
+                Ioctl::SetVar,
+                0,
+                &mut buf[..8 + 12 + chunk.len()],
+            )
+            .await;
         }
 
         // check clmload ok
@@ -244,7 +250,11 @@ impl<'a> Control<'a> {
         let country_info = CountryInfo {
             country_abbrev: [country.code[0], country.code[1], 0, 0],
             country_code: [country.code[0], country.code[1], 0, 0],
-            rev: if country.rev == 0 { -1 } else { country.rev as _ },
+            rev: if country.rev == 0 {
+                -1
+            } else {
+                country.rev as _
+            },
         };
         self.set_iovar("country", country_info.to_bytes()).await;
 
@@ -295,7 +305,8 @@ impl<'a> Control<'a> {
 
         Timer::after_millis(100).await;
 
-        self.state_ch.set_hardware_address(HardwareAddress::Ethernet(mac_addr));
+        self.state_ch
+            .set_hardware_address(HardwareAddress::Ethernet(mac_addr));
 
         debug!("cyw43 control init done");
     }
@@ -315,10 +326,14 @@ impl<'a> Control<'a> {
         // power save mode
         let mode_num = mode.mode();
         if mode_num == 2 {
-            self.set_iovar_u32("pm2_sleep_ret", mode.sleep_ret_ms() as u32).await;
-            self.set_iovar_u32("bcn_li_bcn", mode.beacon_period() as u32).await;
-            self.set_iovar_u32("bcn_li_dtim", mode.dtim_period() as u32).await;
-            self.set_iovar_u32("assoc_listen", mode.assoc() as u32).await;
+            self.set_iovar_u32("pm2_sleep_ret", mode.sleep_ret_ms() as u32)
+                .await;
+            self.set_iovar_u32("bcn_li_bcn", mode.beacon_period() as u32)
+                .await;
+            self.set_iovar_u32("bcn_li_dtim", mode.dtim_period() as u32)
+                .await;
+            self.set_iovar_u32("assoc_listen", mode.assoc() as u32)
+                .await;
         }
         self.ioctl_set_u32(Ioctl::SetPm, 0, mode_num).await;
     }
@@ -332,7 +347,8 @@ impl<'a> Control<'a> {
             self.set_iovar_u32x2("bsscfg:sup_wpa", 0, 0).await;
             self.ioctl_set_u32(Ioctl::SetInfra, 0, 1).await;
             self.ioctl_set_u32(Ioctl::SetAuth, 0, 0).await;
-            self.ioctl_set_u32(Ioctl::SetWpaAuth, 0, WPA_AUTH_DISABLED).await;
+            self.ioctl_set_u32(Ioctl::SetWpaAuth, 0, WPA_AUTH_DISABLED)
+                .await;
         } else {
             let mut wsec = 0;
             if options.cipher_aes {
@@ -344,7 +360,8 @@ impl<'a> Control<'a> {
             self.ioctl_set_u32(Ioctl::SetWsec, 0, wsec).await;
 
             self.set_iovar_u32x2("bsscfg:sup_wpa", 0, 1).await;
-            self.set_iovar_u32x2("bsscfg:sup_wpa2_eapver", 0, 0xFFFF_FFFF).await;
+            self.set_iovar_u32x2("bsscfg:sup_wpa2_eapver", 0, 0xFFFF_FFFF)
+                .await;
             self.set_iovar_u32x2("bsscfg:sup_wpa_tmo", 0, 2500).await;
 
             Timer::after_millis(100).await;
@@ -369,8 +386,13 @@ impl<'a> Control<'a> {
                 };
                 pfi.passphrase[..options.passphrase.len()].copy_from_slice(options.passphrase);
                 Timer::after_millis(3).await;
-                self.ioctl(IoctlType::Set, Ioctl::SetWsecPmk, 0, &mut pfi.to_bytes().clone())
-                    .await;
+                self.ioctl(
+                    IoctlType::Set,
+                    Ioctl::SetWsecPmk,
+                    0,
+                    &mut pfi.to_bytes().clone(),
+                )
+                .await;
             }
 
             if wpa3 {
@@ -411,7 +433,9 @@ impl<'a> Control<'a> {
 
         let _uod = UnsubscribeOnDrop(self.events);
 
-        self.events.mask.enable(&[Event::SET_SSID, Event::AUTH, Event::PSK_SUP]);
+        self.events
+            .mask
+            .enable(&[Event::SET_SSID, Event::AUTH, Event::PSK_SUP]);
         let mut subscriber = self.events.queue.subscriber().unwrap();
         // the actual join operation starts here
         // we make sure to enable events before so we don't miss any
@@ -428,7 +452,9 @@ impl<'a> Control<'a> {
             match (msg.header.event_type, status, secure_network) {
                 // Join operation ends with SET_SSID event for open networks
                 (Event::SET_SSID, EStatus::SUCCESS, false) => break Ok(()),
-                (Event::SET_SSID, EStatus::NO_NETWORKS, _) => break Err(JoinError::NetworkNotFound),
+                (Event::SET_SSID, EStatus::NO_NETWORKS, _) => {
+                    break Err(JoinError::NetworkNotFound);
+                }
                 (Event::SET_SSID, status, _) if status != EStatus::SUCCESS => {
                     break Err(JoinError::JoinFailure(status as u8));
                 }
@@ -457,8 +483,12 @@ impl<'a> Control<'a> {
     /// Set GPIO pin on WiFi chip.
     pub async fn gpio_set(&mut self, gpio_n: u8, gpio_en: bool) {
         assert!(gpio_n < 3);
-        self.set_iovar_u32x2("gpioout", 1 << gpio_n, if gpio_en { 1 << gpio_n } else { 0 })
-            .await
+        self.set_iovar_u32x2(
+            "gpioout",
+            1 << gpio_n,
+            if gpio_en { 1 << gpio_n } else { 0 },
+        )
+        .await
     }
 
     /// Start open access point.
@@ -482,20 +512,27 @@ impl<'a> Control<'a> {
     ///
     /// WPA3 requires compatible CYW43 firmware and client support.
     pub async fn start_ap_wpa2_wpa3(&mut self, ssid: &str, passphrase: &str, channel: u8) {
-        self.start_ap(ssid, passphrase, ApAuth::Wpa2Wpa3, channel).await;
+        self.start_ap(ssid, passphrase, ApAuth::Wpa2Wpa3, channel)
+            .await;
     }
 
     /// Start an access point with the specified authentication type.
     ///
     /// WPA3 requires compatible CYW43 firmware and client support.
     pub async fn start_ap(&mut self, ssid: &str, passphrase: &str, auth: ApAuth, channel: u8) {
-        if auth != ApAuth::Open && (passphrase.len() < MIN_PSK_LEN || passphrase.len() > MAX_PSK_LEN) {
+        if auth != ApAuth::Open
+            && (passphrase.len() < MIN_PSK_LEN || passphrase.len() > MAX_PSK_LEN)
+        {
             panic!("Passphrase is too short or too long");
         }
 
         let (security, mfp, wpa_auth) = match auth {
             ApAuth::Open => (Security::OPEN, MFP_NONE, WPA_AUTH_DISABLED),
-            ApAuth::Wpa2 => (Security::WPA2_AES_PSK, MFP_NONE, WPA_AUTH_WPA2_PSK | WPA_AUTH_WPA_PSK),
+            ApAuth::Wpa2 => (
+                Security::WPA2_AES_PSK,
+                MFP_NONE,
+                WPA_AUTH_WPA2_PSK | WPA_AUTH_WPA_PSK,
+            ),
             ApAuth::Wpa3 => (Security::WPA3_SAE, MFP_REQUIRED, WPA_AUTH_WPA3_SAE_PSK),
             ApAuth::Wpa2Wpa3 => (
                 Security::WPA3_WPA2_PSK,
@@ -531,10 +568,12 @@ impl<'a> Control<'a> {
         self.set_iovar("bsscfg:ssid", i.to_bytes()).await;
 
         // Set channel number
-        self.ioctl_set_u32(Ioctl::SetChannel, 0, channel as u32).await;
+        self.ioctl_set_u32(Ioctl::SetChannel, 0, channel as u32)
+            .await;
 
         // Set security
-        self.set_iovar_u32x2("bsscfg:wsec", 0, (security as u32) & 0xFF).await;
+        self.set_iovar_u32x2("bsscfg:wsec", 0, (security as u32) & 0xFF)
+            .await;
 
         // Set management frame protection
         self.set_iovar_u32("mfp", mfp).await;
@@ -570,8 +609,13 @@ impl<'a> Control<'a> {
             passphrase: [0; 64],
         };
         pfi.passphrase[..passphrase.len()].copy_from_slice(passphrase.as_bytes());
-        self.ioctl(IoctlType::Set, Ioctl::SetWsecPmk, 0, &mut pfi.to_bytes().clone())
-            .await;
+        self.ioctl(
+            IoctlType::Set,
+            Ioctl::SetWsecPmk,
+            0,
+            &mut pfi.to_bytes().clone(),
+        )
+        .await;
     }
 
     async fn set_ap_sae_passphrase(&mut self, passphrase: &str) {
@@ -605,7 +649,10 @@ impl<'a> Control<'a> {
     /// listens on. The address must be a Group address (I/G bit set). Up
     /// to 10 addresses are supported by the firmware. Returns the number of
     /// address slots filled after adding, or an error.
-    pub async fn add_multicast_address(&mut self, address: [u8; 6]) -> Result<usize, AddMulticastAddressError> {
+    pub async fn add_multicast_address(
+        &mut self,
+        address: [u8; 6],
+    ) -> Result<usize, AddMulticastAddressError> {
         // The firmware seems to ignore non-multicast addresses, so let's
         // prevent the user from adding them and wasting space.
         if address[0] & 0x01 != 1 {
@@ -652,7 +699,9 @@ impl<'a> Control<'a> {
     /// Retrieve the latest RSSI value
     pub async fn get_rssi(&mut self) -> i32 {
         let mut rssi_buf = [0u8; 4];
-        let n = self.ioctl(IoctlType::Get, Ioctl::GetRssi, 0, &mut rssi_buf).await;
+        let n = self
+            .ioctl(IoctlType::Get, Ioctl::GetRssi, 0, &mut rssi_buf)
+            .await;
         assert_eq!(n, 4);
         i32::from_ne_bytes(rssi_buf)
     }
@@ -739,7 +788,13 @@ impl<'a> Control<'a> {
         self.ioctl_inner(kind, cmd, iface, buf).await
     }
 
-    async fn ioctl_inner(&mut self, kind: IoctlType, cmd: Ioctl, iface: u32, buf: &mut [u8]) -> usize {
+    async fn ioctl_inner(
+        &mut self,
+        kind: IoctlType,
+        cmd: Ioctl,
+        iface: u32,
+        buf: &mut [u8],
+    ) -> usize {
         struct CancelOnDrop<'a>(&'a IoctlState);
 
         impl CancelOnDrop<'_> {
@@ -815,14 +870,18 @@ impl<'a> Control<'a> {
             nprobes: scan_opts.nprobes.unwrap_or(!0).into(),
             active_time,
             passive_time,
-            home_time: scan_opts.home_time.map(|e| e.as_millis() as u32).unwrap_or(!0),
+            home_time: scan_opts
+                .home_time
+                .map(|e| e.as_millis() as u32)
+                .unwrap_or(!0),
             channel_num: 0,
             channel_list: [0; 1],
         };
 
         self.events.mask.enable(&[Event::ESCAN_RESULT]);
         let subscriber = self.events.queue.subscriber().unwrap();
-        self.set_iovar_v::<256>("escan", scan_params.to_bytes()).await;
+        self.set_iovar_v::<256>("escan", scan_params.to_bytes())
+            .await;
 
         Scanner {
             subscriber,
@@ -831,7 +890,8 @@ impl<'a> Control<'a> {
     }
     /// Leave the wifi, with which we are currently associated.
     pub async fn leave(&mut self) {
-        self.ioctl(IoctlType::Set, Ioctl::Disassoc, 0, &mut []).await;
+        self.ioctl(IoctlType::Set, Ioctl::Disassoc, 0, &mut [])
+            .await;
         info!("Disassociated")
     }
 

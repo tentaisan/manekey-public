@@ -71,6 +71,31 @@ path = "../.."
 default-features = false
 features = ["embassy-usb-transport", "up-always-present", "key-storage-derived", "pin-storage-volatile"]
 
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+features = ["object-media"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+optional = true
+
+[dependencies.trusted-boundary]
+path = "../../crates/trusted-boundary"
+optional = true
+
 [features]
 default = ["usb-ccid", "internal-uart", "hal-time"]
 hal-time = ["embassy-stm32/time-driver-any"]
@@ -81,6 +106,21 @@ physical-up = []
 hardware-sha256 = []
 flash-managed-keys = []
 flash-managed-key-setup = ["flash-managed-keys"]
+composite-layout-candidate = ["trustzone-secure-layout", "flash-managed-keys"]
+composite-shared-candidate = []
+composite-media-candidate = ["composite-layout-candidate", "dep:manekey-platform-support", "manekey-platform-support/composite-media", "dep:zeroize"]
+composite-media-link-fixture = ["composite-media-candidate", "manekey/object-snapshot-all-heap", "dep:embedded-alloc"]
+composite-media-rsa-link-fixture = ["composite-media-link-fixture", "dep:manekey-mbedtls-rsa"]
+composite-frontend-link-fixture = ["composite-shared-candidate", "trustzone-nonsecure-image", "trustzone-usb", "usb-ccid"]
+composite-frontend-runtime-candidate = ["composite-frontend-link-fixture"]
+composite-worker-frontend-candidate = ["composite-frontend-runtime-candidate", "embassy-executor/executor-interrupt"]
+composite-management-frontend-candidate = ["composite-worker-frontend-candidate", "dep:manekey-platform-support", "manekey-platform-support/maintenance-usb", "dep:zeroize"]
+composite-apdu-gateway-link-fixture = ["composite-shared-candidate", "trustzone-secure-layout", "trustzone-product", "dep:trusted-boundary"]
+composite-worker-link-fixture = ["composite-apdu-gateway-link-fixture", "composite-media-rsa-link-fixture"]
+composite-worker-runtime-candidate = ["composite-worker-link-fixture"]
+composite-setup-link-fixture = ["composite-worker-link-fixture", "manekey-platform-support/maintenance"]
+composite-management-gateway-link-fixture = ["composite-setup-link-fixture", "composite-worker-runtime-candidate"]
+composite-management-owner-candidate = ["composite-management-gateway-link-fixture", "physical-up", "trustzone-usb"]
 trustzone-secure-layout = ["manekey/trustzone-secure-layout", "cortex-m/secure-mode"]
 trustzone-secure-hal = ["trustzone-secure-layout", "embassy-stm32/trustzone-secure"]
 trustzone-nonsecure-image = ["manekey/trustzone-nonsecure-image"]

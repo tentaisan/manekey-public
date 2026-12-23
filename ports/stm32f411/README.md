@@ -38,3 +38,10 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+Three-application USB Direct, dual-task and experimental MPU builds use
+`f411-direct-standalone`, `f411-dual-standalone` and
+`f411-standalone-blank`. Build with the fixed Mbed TLS 3.6.7 source in
+`MANEKEY_MBEDTLS_SOURCE`. Use the existing image-specific flash layout.

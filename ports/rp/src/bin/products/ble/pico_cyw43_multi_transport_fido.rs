@@ -1,4 +1,8 @@
+
+
 use core::cell::RefCell;
+
+
 
 use defmt::{info, warn};
 use defmt_rtt as _;
@@ -15,15 +19,20 @@ use embassy_sync::blocking_mutex::{Mutex, raw::ThreadModeRawMutex};
 #[cfg(feature = "chip-rp2040")]
 use manekey::ctaphid::crypto::SoftwareClientPinCrypto as MultiClientPinCrypto;
 
+
+
+
 #[cfg(all())]
 use manekey::ctaphid::pin_uv_auth::{JournaledPinUvAuthStorage, StoredPinUvAuthProvider};
 use manekey::ctaphid::storage::Storage;
 
+
 use manekey::ctaphid::trusted::TrustedDispatcher;
 use manekey::ctaphid::user_verification::UnavailableUserVerification;
+use manekey::frontend::ble::BleFidoIngressFrontend;
 use manekey::frontend::ingress::{IngressArbiter, IngressId, IngressKind};
 use manekey::transport::ble::{
-    BleFidoError, BleFidoFragmentSink, BleFidoProfileHandler, BleFidoProtocol, FidoBleProfile,
+    BleFidoError, BleFidoFragmentSink, BleFidoProfileHandler, FidoBleProfile,
 };
 #[cfg(all())]
 use manekey_rp::platform::rp::storage::SharedRpFlash;
@@ -41,7 +50,35 @@ mod rp_ml_dsa_experimental;
 #[cfg(feature = "rp-ml-dsa-credential-experimental")]
 use rp_ml_dsa_experimental::TracingMlDsa44;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 fn initialize_stack_watermark() {}
+
+
+
+
+
+
 
 fn update_stack_watermark() {}
 
@@ -84,6 +121,8 @@ type MultiStorageBackend = SharedFlashStorage<'static>;
 type MultiStorageBackend =
     manekey_rp::platform::rp::storage_mailbox::Core0FlashStorageClient<'static>;
 
+
+
 #[cfg(all())]
 #[cfg(not(feature = "dual-core-transport"))]
 type MultiPinStorage = SharedPinUvAuthFlashStorage<'static>;
@@ -97,7 +136,26 @@ type MultiPinUvAuth = StoredPinUvAuthProvider<
     RpEmbassyTokenClock,
 >;
 
-#[cfg(all(all(), not(feature = "dual-core-transport")))]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#[cfg(all(
+    all(),
+    not(feature = "dual-core-transport")
+))]
 type MultiKeyMedia = manekey_rp::platform::rp::managed_flash::SharedManagedKeyFlashStorage<'static>;
 #[cfg(all(all(), feature = "dual-core-transport"))]
 type MultiKeyMedia = manekey_rp::platform::rp::storage_mailbox::Core0FlashStorageClient<'static, 7>;
@@ -105,10 +163,16 @@ type MultiKeyMedia = manekey_rp::platform::rp::storage_mailbox::Core0FlashStorag
 type MultiKeyHash = manekey::ctaphid::hash::SoftwareSha256;
 #[cfg(all(all(), feature = "chip-rp235xa"))]
 type MultiKeyHash = manekey_rp::platform::rp2350::crypto::Hash;
-#[cfg(all(all(), not(feature = "rp-ml-dsa-credential-experimental")))]
+#[cfg(all(
+    all(),
+    not(feature = "rp-ml-dsa-credential-experimental")
+))]
 type MultiPrivateKeyStore =
     manekey_rp::platform::rp::key_store::ClassicalKeys<MultiKeyMedia, MultiKeyHash>;
-#[cfg(all(all(), feature = "rp-ml-dsa-credential-experimental"))]
+#[cfg(all(
+    all(),
+    feature = "rp-ml-dsa-credential-experimental"
+))]
 type MultiPrivateKeyStore = manekey::ctaphid::key_store::AdditionalSignaturePrivateKeyStore<
     manekey_rp::platform::rp::key_store::ClassicalKeys<MultiKeyMedia, MultiKeyHash>,
     TracingMlDsa44,
@@ -146,6 +210,7 @@ type MultiBackend = manekey::boundary::mailbox_backend::MailboxTrustedBackend<
 >;
 type MultiArbiter = IngressArbiter<MultiBackend>;
 
+
 type SharedArbiter = Mutex<ThreadModeRawMutex, RefCell<MultiArbiter>>;
 #[cfg(feature = "rp-internal-uart")]
 type InternalUart = embassy_rp::uart::BufferedUart;
@@ -162,14 +227,14 @@ compile_error!("select only one multi-ingress worker execution model");
 mod pico_cyw43_multi_transport_worker;
 
 struct SharedBleFrontend {
-    protocol: BleFidoProtocol,
+    frontend: BleFidoIngressFrontend,
     arbiter: &'static SharedArbiter,
 }
 
 impl SharedBleFrontend {
     const fn new(arbiter: &'static SharedArbiter) -> Self {
         Self {
-            protocol: BleFidoProtocol::new(BLE_PACKET_LEN),
+            frontend: BleFidoIngressFrontend::new(BLE_PACKET_LEN, BLE_INGRESS),
             arbiter,
         }
     }
@@ -183,9 +248,9 @@ impl BleFidoProfileHandler for SharedBleFrontend {
     ) -> Result<usize, BleFidoError> {
         let result = self.arbiter.lock(|arbiter| {
             let mut arbiter = arbiter.borrow_mut();
-            let mut backend = arbiter.bind(BLE_INGRESS);
-            self.protocol
-                .handle_write_with_backend::<MAX_FRAGMENT>(fragment, sink, &mut backend)
+            self.frontend
+                .bind(&mut arbiter)
+                .handle_control_point_write::<MAX_FRAGMENT>(fragment, sink)
         });
         update_stack_watermark();
         result
@@ -197,9 +262,9 @@ impl BleFidoProfileHandler for SharedBleFrontend {
     ) -> Result<usize, BleFidoError> {
         let result = self.arbiter.lock(|arbiter| {
             let mut arbiter = arbiter.borrow_mut();
-            let mut backend = arbiter.bind(BLE_INGRESS);
-            self.protocol
-                .poll_with_backend::<MAX_FRAGMENT>(sink, &mut backend)
+            self.frontend
+                .bind(&mut arbiter)
+                .poll_status::<MAX_FRAGMENT>(sink)
         });
         update_stack_watermark();
         result
@@ -208,10 +273,20 @@ impl BleFidoProfileHandler for SharedBleFrontend {
     fn on_disconnect(&mut self) {
         self.arbiter.lock(|arbiter| {
             let mut arbiter = arbiter.borrow_mut();
-            let mut backend = arbiter.bind(BLE_INGRESS);
-            self.protocol.disconnect_with_backend(&mut backend);
+            self.frontend.bind(&mut arbiter).on_disconnect();
         });
         update_stack_watermark();
+    }
+
+    fn settle_disconnected_backend(&mut self) -> bool {
+        let settled = self.arbiter.lock(|arbiter| {
+            let mut arbiter = arbiter.borrow_mut();
+            self.frontend
+                .bind(&mut arbiter)
+                .settle_disconnected_backend()
+        });
+        update_stack_watermark();
+        settled
     }
 }
 
@@ -240,6 +315,22 @@ async fn main(spawner: Spawner) {
     #[cfg(all())]
     #[allow(unused_mut)]
     let mut flash = Flash::new_blocking(p.FLASH);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     #[cfg(all())]
     static FLASH: StaticCell<SharedRpFlash<'static>> = StaticCell::new();
@@ -271,6 +362,8 @@ async fn main(spawner: Spawner) {
             &pico_cyw43_multi_transport_worker::FLASH_ENDPOINT,
         ));
 
+
+
         #[cfg(all())]
         let pin_uv_auth = StoredPinUvAuthProvider::new_with_crypto_and_clock(
             JournaledPinUvAuthStorage::new({
@@ -290,6 +383,7 @@ async fn main(spawner: Spawner) {
                 }
                 #[cfg(feature = "chip-rp235xa")]
                 {
+
                     #[cfg(feature = "rp2350-sha256-accelerator")]
                     assert!(unsafe {
                         manekey_rp::platform::rp2350::crypto::sha256_known_answers()
@@ -300,9 +394,12 @@ async fn main(spawner: Spawner) {
             RpEmbassyTokenClock,
         );
 
+
+
         #[allow(unused_mut)]
         let mut entropy = entropy;
         #[cfg(all())]
+
         let key_store = {
             manekey_rp::platform::rp::key_store::open_classical(
                 {
@@ -331,7 +428,10 @@ async fn main(spawner: Spawner) {
             )
         }
         .expect("RP managed keys");
-        #[cfg(all(all(), feature = "rp-ml-dsa-credential-experimental"))]
+        #[cfg(all(
+            all(),
+            feature = "rp-ml-dsa-credential-experimental"
+        ))]
         let key_store = manekey::ctaphid::key_store::AdditionalSignaturePrivateKeyStore::new(
             key_store,
             TracingMlDsa44::default(),
@@ -377,10 +477,20 @@ async fn main(spawner: Spawner) {
             config,
         );
 
+
+
+
+
+
         spawner.spawn(pico_cyw43_multi_transport_uart::multi_internal_task(uart, arbiter).unwrap());
     }
 
     let usb = build_usb(Driver::new(p.USB, Irqs));
+
+
+
+
+
 
     spawner.spawn(multi_usb_device_task(usb.device).unwrap());
     spawner.spawn(multi_usb_frontend_task(usb.hid, arbiter).unwrap());
@@ -391,6 +501,11 @@ async fn main(spawner: Spawner) {
         &spawner, p.PIN_23, p.PIN_25, p.PIO0, p.PIN_24, p.PIN_29, p.DMA_CH0, p.DMA_CH1,
     )
     .await;
+
+
+
+
+
 
     let controller: ExternalController<_, 10> = ExternalController::new(bt_device);
     #[cfg(feature = "board-ui-experimental")]
@@ -406,88 +521,7 @@ async fn main(spawner: Spawner) {
     .await;
 }
 
-/// Sole BLE protocol/bond owner sharing the serialized arbiter; Flash mutations must satisfy cross-core XIP exclusion.
-async fn run_multi_ble<C>(
-    controller: C,
-    mut control: StatusLedControl,
-    mut fido: SharedBleFrontend,
-    mut bond_store: SelectedBleBondStore,
-) -> !
-where
-    C: Controller,
-{
-    let profile = FidoBleProfile::manekey();
-    let mut resources: HostResources<C, DefaultPacketPool, CONNECTIONS_MAX, L2CAP_CHANNELS_MAX> =
-        HostResources::new();
-    let stack = trouble_host::new(controller, &mut resources)
-        .set_random_address(Address::random(profile.address));
-    #[cfg(feature = "pico-ble-security")]
-    let stack = stack.set_io_capabilities(IoCapabilities::NoInputNoOutput);
-    let host = stack.build();
-    #[cfg(feature = "pico-ble-bond-flash")]
-    bond_store.load_bonds(|record| {
-        let _ = host.add_bond_information(stored_ble_bond_to_trouble(record));
-    });
-    #[cfg(feature = "pico-ble-security")]
-    let admission = BleBondAdmission::from_bonded_only(cfg!(feature = "pico-ble-bonded-only"));
-    let runner = host.runner();
-    let mut peripheral = host.peripheral();
-    let server = Server::new_with_config(GapConfig::Peripheral(PeripheralConfig {
-        name: fido_ble_device_name(&profile),
-        appearance: &appearance::UNKNOWN,
-    }))
-    .unwrap();
-
-    let _ = join(ble_runner(runner), async {
-        loop {
-            match advertise(&mut peripheral, &server, &profile).await {
-                Ok(conn) => {
-                    info!("multi-transport BLE connected");
-                    #[cfg(feature = "pico-ble-security")]
-                    {
-                        let raw = conn.raw();
-                        info!(
-                            "BLE peer bonded={} security_level={:?}",
-                            raw.is_bonded_peer(),
-                            raw.security_level()
-                        );
-                        if let Err(error) = raw.set_bondable(admission.permits_new_bond()) {
-                            warn!("failed to mark BLE connection bondable: {:?}", error);
-                        }
-                    }
-                    #[cfg(feature = "pico-ble-security")]
-                    if !admission.permits_peer(conn.raw().is_bonded_peer()) {
-                        conn.raw().disconnect();
-                        drop(conn);
-                        embassy_time::Timer::after_millis(30).await;
-                        continue;
-                    }
-                    let mut runtime = MultiBleRuntime;
-                    let _ = gatt_events(
-                        &host,
-                        &server,
-                        &conn,
-                        &mut fido,
-                        &mut control,
-                        &mut runtime,
-                        &mut bond_store,
-                        #[cfg(feature = "pico-ble-security")]
-                        admission,
-                    )
-                    .await;
-                }
-                Err(_) => {
-                    warn!("multi-transport BLE advertise error");
-                    embassy_time::Timer::after_secs(1).await;
-                }
-            }
-        }
-    })
-    .await;
-    loop {
-        core::hint::spin_loop();
-    }
-}
+include!("pico_cyw43_multi_ble_run.rs");
 
 #[cfg(not(feature = "rp-flash-managed-keys"))]
 compile_error!("Public products require rp-flash-managed-keys");

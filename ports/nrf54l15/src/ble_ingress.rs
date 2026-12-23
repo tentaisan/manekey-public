@@ -1,3 +1,9 @@
+
+
+
+
+
+
 use core::cell::RefCell;
 
 use embassy_sync::blocking_mutex::{Mutex, raw::NoopRawMutex};
@@ -19,12 +25,26 @@ pub type BleProductPresence = manekey::presence::AlwaysPresent;
 pub type BleProductPresence = UserKeyPresence<'static>;
 #[cfg(feature = "ble")]
 pub type BleProductDispatcher = RramDispatcher<'static, BleProductPresence>;
-#[cfg(feature = "nrf54l15-dual-task")]
+#[cfg(all(feature = "nrf54l15-dual-task", not(feature = "nrf54-3ap-composite")))]
 pub type BleProductBackend = crate::mailbox::Nrf54LocalMailboxBackend;
-#[cfg(all(feature = "ble", not(feature = "nrf54l15-dual-task")))]
+#[cfg(all(feature = "nrf54-3ap-composite", feature = "nrf54l15-dual-task"))]
+pub type BleProductBackend = manekey::frontend::ingress::external_apdu::FidoGate<
+    'static,
+    crate::mailbox::Nrf54LocalMailboxBackend,
+>;
+#[cfg(all(feature = "nrf54-3ap-composite", not(feature = "nrf54l15-dual-task")))]
+pub type BleProductBackend = manekey::frontend::ingress::external_apdu::FidoGate<
+    'static,
+    BleProductDispatcher,
+>;
+#[cfg(all(feature = "ble", not(feature = "nrf54l15-dual-task"), not(feature = "nrf54-3ap-composite")))]
 pub type BleProductBackend = BleProductDispatcher;
 #[cfg(feature = "ble")]
 pub type BleProductArbiter = SharedIngressArbiter<BleProductBackend>;
+
+
+
+
 
 /// Single-executor task arbiter; no IRQ/multicore use and no borrow across await.
 pub type SharedIngressArbiter<T> = Mutex<NoopRawMutex, RefCell<IngressArbiter<T>>>;
@@ -34,6 +54,10 @@ pub type SharedRramIngressArbiter<'d, P = UserKeyPresence<'d>> =
     SharedIngressArbiter<RramDispatcher<'d, P>>;
 
 const BLE_INGRESS: IngressId = IngressId::new(IngressKind::Ble, 0);
+
+
+
+
 
 /// One BLE ingress owner borrowing the shared arbiter synchronously.
 pub struct SharedBleIngressFrontend<'a, T: TrustedBackend> {

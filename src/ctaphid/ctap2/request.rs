@@ -121,10 +121,14 @@ pub(super) struct Options {
     pub(super) up: Option<bool>,
 }
 
+
 pub(super) struct PinUvAuth<'a> {
     pub(super) param: Option<&'a [u8]>,
     pub(super) protocol: Option<u64>,
 }
+
+
+
 
 pub(super) fn read_options(data: &[u8]) -> Result<Options, RequestError> {
     let mut r = cbor::Reader::new(data);
@@ -146,6 +150,10 @@ pub(super) fn read_options(data: &[u8]) -> Result<Options, RequestError> {
     Ok(options)
 }
 
+
+
+
+
 #[cfg(any(not(any(feature = "hmac-secret", feature = "cred-blob")), test))]
 pub(super) fn read_extensions(data: &[u8]) -> Result<(), RequestError> {
     let mut r = cbor::Reader::new(data);
@@ -159,9 +167,24 @@ pub(super) fn read_extensions(data: &[u8]) -> Result<(), RequestError> {
     Ok(())
 }
 
-pub(super) fn has_unsupported_options(options: &Options) -> bool {
-    CURRENT.has_unsupported_options(options)
+
+
+
+
+
+pub(super) fn has_unsupported_options_with_uv(options: &Options, supports_uv: bool) -> bool {
+    super::capabilities::Capabilities {
+        user_verification: supports_uv,
+        ..CURRENT
+    }
+    .has_unsupported_options(options)
 }
+
+
+
+
+
+
 
 pub(super) fn verify_pin_uv_auth_param<A: PinUvAuthProvider>(
     pin_uv_auth: &PinUvAuth<'_>,
@@ -179,6 +202,11 @@ pub(super) fn verify_pin_uv_auth_param<A: PinUvAuthProvider>(
         false,
     )
 }
+
+
+
+
+
 
 pub(super) fn verify_pin_uv_auth_message<A: PinUvAuthProvider>(
     pin_uv_auth: &PinUvAuth<'_>,
@@ -239,9 +267,11 @@ pub(super) fn error_status(err: RequestError) -> u8 {
     }
 }
 
+
 pub(super) fn rp_id_hash(rp_id: &[u8]) -> [u8; 32] {
     sha256_digest(rp_id)
 }
+
 
 #[allow(dead_code)]
 pub(super) fn rp_id_hash_with_hash<H: Sha256Backend>(

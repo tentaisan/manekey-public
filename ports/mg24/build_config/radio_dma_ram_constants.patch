@@ -1,0 +1,17 @@
+--- a/sli_protocol_crypto_radioaes.c
++++ b/sli_protocol_crypto_radioaes.c
+@@ -179,1 +179,1 @@
+-static const uint32_t aes_ccm_config_encrypt = AES_MODEID_CCM
++static uint32_t aes_ccm_config_encrypt = AES_MODEID_CCM
+@@ -184,1 +184,1 @@
+-static const uint32_t aes_ccm_config_decrypt = AES_MODEID_CCM
++static uint32_t aes_ccm_config_decrypt = AES_MODEID_CCM
+@@ -188,1 +188,1 @@
+-static const uint32_t zeros = 0;
++static uint32_t zeros = 0;
+@@ -451,1 +451,1 @@
+-  static const uint32_t zero = 0;
++  static uint32_t zero = 0;
+@@ -734,1 +734,1 @@
+-  static const uint32_t  aes_rpa_config = AES_MODEID_ECB
++  static uint32_t  aes_rpa_config = AES_MODEID_ECB

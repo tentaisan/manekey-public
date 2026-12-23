@@ -1,0 +1,6 @@
+Embassy USB Synopsys OTG 0.4.0 is from the Embassy project at revision
+b12a6d9efcd2711037abca1b63a661a9ef726444.
+
+The original MIT and Apache-2.0 license texts accompany this source.
+ManeKey adapted the USB device driver for F411 CCID transfer tracking
+and packages the device implementation with pinned dependencies.

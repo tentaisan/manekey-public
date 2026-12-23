@@ -1,3 +1,5 @@
+
+
 use core::arch::asm;
 
 use esp_hal::riscv::register::{
@@ -9,7 +11,17 @@ pub const CPU_APM_BASE: usize = 0x6009_a000;
 pub const C5_PERIPHERAL_MMIO_BASE: usize = 0x6000_0000;
 pub const C5_PERIPHERAL_MMIO_SIZE: usize = 1024 * 1024;
 pub const C5_USER_FLASH_BASE: usize = 0x4200_0000;
+#[cfg(not(feature = "c5-pmp-ap"))]
 pub const C5_USER_FLASH_SIZE: usize = 512 * 1024;
+#[cfg(feature = "c5-pmp-ap")]
+pub const C5_USER_FLASH_SIZE: usize = 1024 * 1024;
+
+
+#[cfg(feature = "pmp-ap-media")]
+pub fn ap_private_flash_region_allowed(base: u32, len: u32) -> bool {
+    let Some(end) = base.checked_add(len) else { return false };
+    len != 0 && base >= 0x110000 && end <= 0x200000
+}
 
 #[derive(Clone, Copy)]
 pub struct TorRegion {
@@ -41,6 +53,8 @@ pub fn ecall_island_layout(
 
 /// Broadens REE0 SRAM access; require exclusive CPU_APM ownership and install the narrow PMP policy before U-mode execution.
 pub fn configure_ree0_sram_rw() -> bool {
+
+
     let attr = unsafe { ((CPU_APM_BASE + 0x0c) as *const u32).read_volatile() };
     unsafe {
         ((CPU_APM_BASE + 0x0c) as *mut u32).write_volatile(attr | 0x06);
@@ -49,6 +63,20 @@ pub fn configure_ree0_sram_rw() -> bool {
     }
     unsafe { ((CPU_APM_BASE + 0x0c) as *const u32).read_volatile() == attr | 0x06 }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /// Install the BLE-less C5 policy; physical peripherals remain M-mode-owned.
 ///

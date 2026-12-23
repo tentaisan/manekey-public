@@ -32,6 +32,16 @@ ml-dsa-native-integrated-layout = ["experimental-ml-dsa-mldsa-native"]
 log-jtag-serial = ["esp-println/jtag-serial"]
 log-uart = ["esp-println/uart"]
 up-always-present = []
+ap-object-media = ["ble-security", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-piv-media = ["ap-object-media", "manekey-platform-support/piv-media", "manekey-platform-support/object-snapshot-heap"]
+ap-openpgp-ecc-media = ["ap-object-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap"]
+ap-ecc-composite = ["ap-piv-media", "ap-openpgp-ecc-media", "manekey-platform-support/composite-media", "manekey/object-mailbox"]
+ap-uart-ccid = ["ap-ecc-composite", "internal-uart", "flash-managed-keys", "c3-uart-recovery"]
+c3-uart-recovery = []
+ap-three-app-base = ["ap-uart-ccid", "manekey-platform-support/object-snapshot-compact-experimental"]
+ap-rsa-mbedtls-base = ["ap-ecc-composite", "dep:manekey-mbedtls-rsa"]
+ap-three-app-setup = ["ap-ecc-composite", "dep:zeroize", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-batch-maintenance"]
+c3-setup = ["ap-three-app-setup"]
 
 [dependencies]
 embedded-storage = "0.3"
@@ -121,6 +131,21 @@ optional = true
 [dependencies.manekey]
 path = "../.."
 default-features = false
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+default-features = false
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
 
 [dependencies.static_cell]
 version = "2"
@@ -213,5 +238,10 @@ required-features = ["internal-uart"]
 name = "esp32c3_ble_internal_uart_fido"
 path = "src/bin/products/esp32c3_ble_internal_uart_fido.rs"
 required-features = ["internal-uart", "ble-bonded-only"]
+
+[[bin]]
+name = "esp32c3_3ap_setup"
+path = "src/bin/products/esp32c3_3ap_setup.rs"
+required-features = ["c3-setup"]
 
 [workspace]

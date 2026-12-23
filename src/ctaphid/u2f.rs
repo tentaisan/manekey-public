@@ -1,3 +1,12 @@
+
+
+
+
+
+
+
+
+
 use super::{
     credential, entropy::EntropySource, key_store::PrivateKeyStore, storage, u2f_attestation,
 };
@@ -15,7 +24,12 @@ const STATUS_INS_NOT_SUPPORTED: [u8; 2] = [0x6d, 0x00];
 const STATUS_CLA_NOT_SUPPORTED: [u8; 2] = [0x6e, 0x00];
 const STATUS_CONDITIONS_NOT_SATISFIED: [u8; 2] = [0x69, 0x85];
 
+
 pub(crate) const PARAMETER_LEN: usize = 32;
+
+
+
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Request<'a> {
@@ -32,8 +46,15 @@ pub(crate) enum Request<'a> {
     },
 }
 
+
+
+
+
 /// Version-only APDU entry; response capacity must be at least eight bytes.
 pub fn handle(request: &[u8], response: &mut [u8]) -> usize {
+    if cfg!(feature = "ctap1-disabled") {
+        return status_response(STATUS_INS_NOT_SUPPORTED, response);
+    }
     let status = match parse(request) {
         Ok(Request::Version) => return version_response(response),
         Ok(Request::Register { .. } | Request::Authenticate { .. }) => STATUS_INS_NOT_SUPPORTED,
@@ -52,6 +73,10 @@ pub fn handle(request: &[u8], response: &mut [u8]) -> usize {
     status_response(status, response)
 }
 
+
+
+
+
 /// Caller establishes required UP; registration uses a public development attestation identity.
 /// Response capacity must cover status/version bytes; counters may advance before signing fails.
 pub(crate) fn handle_with_trusted_state<
@@ -65,6 +90,9 @@ pub(crate) fn handle_with_trusted_state<
     entropy: &mut E,
     response: &mut [u8],
 ) -> usize {
+    if cfg!(feature = "ctap1-disabled") {
+        return status_response(STATUS_INS_NOT_SUPPORTED, response);
+    }
     match parse(request) {
         Ok(Request::Version) => version_response(response),
         Ok(Request::Authenticate {
@@ -105,14 +133,22 @@ pub(crate) fn handle_with_trusted_state<
     }
 }
 
+
 pub(crate) fn register_needs_user_presence(request: &[u8]) -> bool {
+    if cfg!(feature = "ctap1-disabled") {
+        return false;
+    }
     matches!(parse(request), Ok(Request::Register { .. }))
 }
+
 
 pub(crate) fn authenticate_needs_user_presence<B: storage::StorageBackend>(
     request: &[u8],
     storage: &mut storage::Storage<B>,
 ) -> bool {
+    if cfg!(feature = "ctap1-disabled") {
+        return false;
+    }
     let Ok(Request::Authenticate {
         application,
         key_handle,
@@ -274,11 +310,13 @@ fn status_response(status: [u8; 2], response: &mut [u8]) -> usize {
     status.len()
 }
 
+
 pub(crate) fn operation_denied_response(response: &mut [u8]) -> usize {
     response[..STATUS_CONDITIONS_NOT_SATISFIED.len()]
         .copy_from_slice(&STATUS_CONDITIONS_NOT_SATISFIED);
     STATUS_CONDITIONS_NOT_SATISFIED.len()
 }
+
 
 pub(crate) fn parse(request: &[u8]) -> Result<Request<'_>, [u8; 2]> {
     if request.len() < 4 {
@@ -303,6 +341,8 @@ pub(crate) fn parse(request: &[u8]) -> Result<Request<'_>, [u8; 2]> {
 }
 
 fn parse_version_request(tail: &[u8]) -> Result<(), [u8; 2]> {
+
+
     match tail {
         [] | [0] | [0, 0, 0] | [0, 0, 0, 0, 0] => Ok(()),
         _ => Err(STATUS_WRONG_LENGTH),
@@ -310,6 +350,7 @@ fn parse_version_request(tail: &[u8]) -> Result<(), [u8; 2]> {
 }
 
 fn parse_register_request(tail: &[u8]) -> Result<Request<'_>, [u8; 2]> {
+
     if tail.len() != 1 + PARAMETER_LEN * 2 + 1 || tail[0] != (PARAMETER_LEN * 2) as u8 {
         return Err(STATUS_WRONG_LENGTH);
     }

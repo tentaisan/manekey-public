@@ -1,0 +1,25 @@
+--- a/library/bignum_core.c
++++ b/library/bignum_core.c
+@@ -963,6 +963,22 @@ void mbedtls_mpi_core_exp_mod(mbedtls_mpi_uint *X,
+                                              NULL);
+ }
+ 
++/* Experimental internal API. Arguments and storage have the same contracts
++ * as mbedtls_mpi_core_exp_mod. A nonzero result means cancellation. */
++int manekey_mpi_core_exp_mod_progress(mbedtls_mpi_uint *X,
++                                      const mbedtls_mpi_uint *A,
++                                      const mbedtls_mpi_uint *N, size_t AN_limbs,
++                                      const mbedtls_mpi_uint *E, size_t E_limbs,
++                                      const mbedtls_mpi_uint *RR,
++                                      mbedtls_mpi_uint *T,
++                                      int (*progress)(void *), void *context)
++{
++    return mbedtls_mpi_core_exp_mod_optionally_safe(X, A, N, AN_limbs,
++                                                     E, E_limbs,
++                                                     MBEDTLS_MPI_IS_SECRET,
++                                                     RR, T, progress, context);
++}
++
+ void mbedtls_mpi_core_exp_mod_unsafe(mbedtls_mpi_uint *X,
+                                      const mbedtls_mpi_uint *A,
+                                      const mbedtls_mpi_uint *N, size_t AN_limbs,

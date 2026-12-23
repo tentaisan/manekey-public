@@ -3,6 +3,16 @@
 
 use core::cell::RefCell;
 
+
+
+
+
+
+
+
+
+
+
 use defmt::*;
 use defmt_rtt as _;
 use embassy_executor::Spawner;
@@ -44,14 +54,28 @@ use manekey_rp::platform::rp::storage_mailbox::Core0FlashServiceExt;
 use panic_probe as _;
 use static_cell::StaticCell;
 
+
+
+
+
+
+
+
+
+
 #[cfg(feature = "rp-ml-dsa-credential-experimental")]
 #[path = "rp_ml_dsa_experimental.rs"]
 mod rp_ml_dsa_experimental;
 #[path = "rp_usb_fido_common.rs"]
 mod rp_usb_fido_common;
 
-#[cfg(feature = "rp-internal-uart")]
+#[cfg(all(
+    feature = "rp-internal-uart",
+    not(feature = "rp-usb-bridge-uart-experimental")
+))]
 mod rp_internal_uart;
+#[cfg(feature = "rp-usb-bridge-uart-experimental")]
+mod rp_usb_bridge_uart;
 #[cfg(feature = "rp-internal-uart")]
 type InternalUart = embassy_rp::uart::BufferedUart;
 #[cfg(all(
@@ -108,15 +132,142 @@ const CORE1_STACK_SIZE: usize = rp_usb_fido_common::DUAL_CORE_WORKER_STACK_SIZE;
 #[cfg(feature = "dual-core-transport")]
 static mut CORE1_STACK: Stack<CORE1_STACK_SIZE> = Stack::new();
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[embassy_executor::main]
 /// Initialize once with reserved journals and exclusive USB/UART/Flash ownership.
 /// Start the core0 Flash service before core1 opens managed keys; local/dual workers alone are not memory isolation.
 async fn main(spawner: Spawner) {
+
+
     #[cfg(feature = "rp-ml-dsa-credential-experimental")]
     rp_ml_dsa_experimental::initialize();
     #[cfg(feature = "chip-rp235xa")]
     manekey_rp::platform::rp2350::arm_security::configure_rp2350_normal_access();
     let p = embassy_rp::init(Default::default());
+    #[cfg(feature = "rp-usb-bridge-uart-experimental")]
+    let bridge_oe = embassy_rp::gpio::Output::new(p.PIN_2, embassy_rp::gpio::Level::High);
     #[cfg(feature = "rp-internal-uart")]
     let uart = {
         static TX: StaticCell<[u8; 256]> = StaticCell::new();
@@ -224,6 +375,13 @@ async fn main(spawner: Spawner) {
         MailboxTrustedBackend::new(PollingMailboxTransport::new(&ENDPOINT)),
     ))));
 
+
+
+
+
+
+
+
     #[cfg(feature = "dual-core-transport")]
     spawner.spawn(core0_flash_service_task(flash).unwrap());
     #[cfg(feature = "dual-core-transport")]
@@ -232,6 +390,7 @@ async fn main(spawner: Spawner) {
         unsafe { &mut *core::ptr::addr_of_mut!(CORE1_STACK) },
         move || core1_trusted_task(DISPATCHER.init(make_dispatcher())),
     );
+
 
     #[cfg(all(feature = "chip-rp235xa", feature = "rp-internal-uart"))]
     let product = "RP2350 UART + HID + CCID";
@@ -246,8 +405,13 @@ async fn main(spawner: Spawner) {
     let product = "RP2040 HID + CCID";
     let usb = rp_usb_fido_common::build_ctaphid_ccid_usb(driver, product);
     info!("USB HID + CCID ready");
-    #[cfg(feature = "rp-internal-uart")]
+    #[cfg(all(
+        feature = "rp-internal-uart",
+        not(feature = "rp-usb-bridge-uart-experimental")
+    ))]
     spawner.spawn(rp_internal_uart::multi_internal_task(uart, arbiter).unwrap());
+    #[cfg(feature = "rp-usb-bridge-uart-experimental")]
+    spawner.spawn(rp_usb_bridge_uart::bridge_task(uart, arbiter, bridge_oe, |_| {}).unwrap());
     spawner.spawn(rp_usb_fido_common::usb_task(usb.device).unwrap());
     #[cfg(feature = "single-core-task-transport")]
     spawner.spawn(rp_usb_fido_common::single_core_trusted_task(dispatcher, &ENDPOINT).unwrap());
@@ -273,17 +437,35 @@ async fn main(spawner: Spawner) {
     spawner.spawn(rp_usb_fido_common::ccid_mailbox_frontend_task(usb.ccid, arbiter).unwrap());
 }
 
+
+
+
+
+
+
+
+
+
 #[cfg(feature = "dual-core-transport")]
 /// Sole core1 dispatcher/endpoint owner with dedicated stack and live core0 Flash service.
 fn core1_trusted_task(dispatcher: &'static mut rp_usb_fido_common::SelectedTrustedDispatcher) -> ! {
     let mut request = [0; TRUSTED_REQUEST_MAX];
     let mut response = [0; TRUSTED_RESPONSE_MAX];
 
+
+
+
+
     loop {
         match ENDPOINT.pump_operation_once(dispatcher, &mut request, &mut response) {
             Ok(true) => cortex_m::asm::sev(),
             Ok(false) | Err(_) => cortex_m::asm::wfe(),
         }
+
+
+
+
+
     }
 }
 

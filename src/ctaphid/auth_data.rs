@@ -1,6 +1,11 @@
 use crate::ctaphid::cbor;
 use crate::ctaphid::credential::CredentialProtection;
 
+
+
+
+
+
 /// Caller establishes UP/UV; writes generic zero-AAGUID attested data.
 /// None may leave partially written output.
 pub fn write_attested_authenticator_data<'a>(
@@ -15,6 +20,7 @@ pub fn write_attested_authenticator_data<'a>(
     user_verified: bool,
 ) -> Option<&'a [u8]> {
     let mut offset = 0;
+
 
     if buf.len() < 37 {
         return None;
@@ -31,12 +37,15 @@ pub fn write_attested_authenticator_data<'a>(
     buf[offset..offset + 4].copy_from_slice(&0u32.to_be_bytes());
     offset += 4;
 
+
     if buf.len() < offset + 16 + 2 + credential_id.len() {
         return None;
     }
 
+
     buf[offset..offset + 16].copy_from_slice(&[0u8; 16]);
     offset += 16;
+
 
     if credential_id.len() > 0xffff {
         return None;
@@ -46,8 +55,10 @@ pub fn write_attested_authenticator_data<'a>(
     buf[offset..offset + 2].copy_from_slice(&cred_len.to_be_bytes());
     offset += 2;
 
+
     buf[offset..offset + credential_id.len()].copy_from_slice(credential_id);
     offset += credential_id.len();
+
 
     let cose_key = write_cose_key(&mut buf[offset..], public_key_x, public_key_y)?;
     offset += cose_key.len();
@@ -58,12 +69,18 @@ pub fn write_attested_authenticator_data<'a>(
             cred_protect,
             hmac_secret,
             cred_blob,
+            None,
         )?;
         offset += extension_output.len();
     }
 
     Some(&buf[..offset])
 }
+
+
+
+
+
 
 /// Caller validates the supplied COSE key and establishes UP/UV.
 /// None may leave partially written output.
@@ -77,11 +94,67 @@ pub fn write_attested_authenticator_data_with_cose_key<'a>(
     cred_blob: Option<bool>,
     user_verified: bool,
 ) -> Option<&'a [u8]> {
-    let has_extensions = cred_protect.is_some() || hmac_secret.is_some() || cred_blob.is_some();
+    write_attested_authenticator_data_with_cose_key_and_mc(
+        buf,
+        rp_id_hash,
+        credential_id,
+        credential_public_key,
+        cred_protect,
+        hmac_secret,
+        cred_blob,
+        user_verified,
+        None,
+    )
+}
+
+
+pub fn write_attested_authenticator_data_with_cose_key_and_mc<'a>(
+    buf: &'a mut [u8],
+    rp_id_hash: &[u8; 32],
+    credential_id: &[u8],
+    credential_public_key: &[u8],
+    cred_protect: Option<CredentialProtection>,
+    hmac_secret: Option<bool>,
+    cred_blob: Option<bool>,
+    user_verified: bool,
+    hmac_secret_mc: Option<&[u8]>,
+) -> Option<&'a [u8]> {
+    write_attested_authenticator_data_with_key_writer(
+        buf,
+        rp_id_hash,
+        credential_id,
+        |out| {
+            out.get_mut(..credential_public_key.len())?
+                .copy_from_slice(credential_public_key);
+            Some(credential_public_key.len())
+        },
+        cred_protect,
+        hmac_secret,
+        cred_blob,
+        user_verified,
+        hmac_secret_mc,
+    )
+}
+
+
+pub fn write_attested_authenticator_data_with_key_writer<'a>(
+    buf: &'a mut [u8],
+    rp_id_hash: &[u8; 32],
+    credential_id: &[u8],
+    write_key: impl FnOnce(&mut [u8]) -> Option<usize>,
+    cred_protect: Option<CredentialProtection>,
+    hmac_secret: Option<bool>,
+    cred_blob: Option<bool>,
+    user_verified: bool,
+    hmac_secret_mc: Option<&[u8]>,
+) -> Option<&'a [u8]> {
+    let has_extensions = cred_protect.is_some()
+        || hmac_secret.is_some()
+        || cred_blob.is_some()
+        || hmac_secret_mc.is_some();
     let fixed_len = 37usize
         .checked_add(16 + 2)?
-        .checked_add(credential_id.len())?
-        .checked_add(credential_public_key.len())?;
+        .checked_add(credential_id.len())?;
     if credential_id.len() > u16::MAX as usize || buf.len() < fixed_len {
         return None;
     }
@@ -97,8 +170,8 @@ pub fn write_attested_authenticator_data_with_cose_key<'a>(
     offset += 2;
     buf[offset..offset + credential_id.len()].copy_from_slice(credential_id);
     offset += credential_id.len();
-    buf[offset..offset + credential_public_key.len()].copy_from_slice(credential_public_key);
-    offset += credential_public_key.len();
+    let len = write_key(&mut buf[offset..])?;
+    offset = offset.checked_add(len).filter(|end| *end <= buf.len())?;
 
     if has_extensions {
         let extension_output = write_make_credential_extensions(
@@ -106,6 +179,7 @@ pub fn write_attested_authenticator_data_with_cose_key<'a>(
             cred_protect,
             hmac_secret,
             cred_blob,
+            hmac_secret_mc,
         )?;
         offset += extension_output.len();
     }
@@ -113,17 +187,23 @@ pub fn write_attested_authenticator_data_with_cose_key<'a>(
     Some(&buf[..offset])
 }
 
+
+
+
+
 fn write_make_credential_extensions<'a>(
     buf: &'a mut [u8],
     cred_protect: Option<CredentialProtection>,
     hmac_secret: Option<bool>,
     cred_blob: Option<bool>,
+    hmac_secret_mc: Option<&[u8]>,
 ) -> Option<&'a [u8]> {
     let mut w = cbor::Writer::new(buf);
     w.write_map_len(
         u8::from(cred_protect.is_some())
             + u8::from(hmac_secret.is_some())
-            + u8::from(cred_blob.is_some()),
+            + u8::from(cred_blob.is_some())
+            + u8::from(hmac_secret_mc.is_some()),
     )?;
 
     if let Some(stored) = cred_blob {
@@ -138,8 +218,16 @@ fn write_make_credential_extensions<'a>(
         w.write_text(b"hmac-secret")?;
         w.write_bool(enabled)?;
     }
+    if let Some(result) = hmac_secret_mc {
+        w.write_text(b"hmac-secret-mc")?;
+        w.write_bytes(result)?;
+    }
     Some(w.finish())
 }
+
+
+
+
 
 pub fn write_cose_key<'a>(
     buf: &'a mut [u8],
@@ -168,6 +256,12 @@ pub fn write_cose_key<'a>(
     Some(w.finish())
 }
 
+
+
+
+
+
+
 /// Caller establishes UP/UV and supplies the persisted counter.
 pub fn write_assertion_authenticator_data<'a>(
     buf: &'a mut [u8],
@@ -185,6 +279,7 @@ pub fn write_assertion_authenticator_data<'a>(
     )
 }
 
+
 /// Caller establishes UP/UV; None may leave partially written output.
 pub fn write_assertion_authenticator_data_with_hmac_secret<'a>(
     buf: &'a mut [u8],
@@ -200,8 +295,10 @@ pub fn write_assertion_authenticator_data_with_hmac_secret<'a>(
 
     buf[0..32].copy_from_slice(rp_id_hash);
 
+
     let has_extensions = hmac_secret.is_some() || cred_blob.is_some();
     buf[32] = 0x01 | if user_verified { 0x04 } else { 0 } | if has_extensions { 0x80 } else { 0 };
+
 
     buf[33..37].copy_from_slice(&sign_count.to_be_bytes());
 

@@ -17,6 +17,14 @@ pub struct TrustedCallDescriptor {
 }
 
 pub const TRUSTED_REQUEST_MAX: u32 = 1024;
+
+pub const APDU_REQUEST_MAX: u32 = 4096;
+pub const APDU_RESPONSE_MAX: u32 = 4098;
+
+pub const CARD_PIN_REPORT_DESCRIPTOR: &[u8] = &[
+    0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08, 0x95, 0x40,
+    0x09, 0x01, 0x81, 0x02, 0x95, 0x40, 0x09, 0x01, 0x91, 0x02, 0xc0,
+];
 #[cfg(not(feature = "large-response"))]
 pub const TRUSTED_RESPONSE_MAX: u32 = 1024;
 #[cfg(feature = "large-response")]
@@ -40,6 +48,17 @@ pub mod operation {
 
 
     pub const SECURE_ECB: u32 = 5;
+
+    pub const CARD_PIN_REPORT: u32 = 6;
+
+    pub const CARD_PIN_DISCONNECT: u32 = 7;
+    pub const APDU_SUBMIT: u32 = 8;
+    pub const APDU_POLL: u32 = 9;
+    pub const APDU_CANCEL: u32 = 10;
+    pub const APDU_STATE: u32 = 11;
+    pub const APDU_DISCONNECT: u32 = 12;
+
+    pub const COMPOSITE_MANAGEMENT: u32 = 13;
 }
 
 pub mod status {
@@ -51,6 +70,8 @@ pub mod status {
     pub const USER_PRESENCE_PENDING: u32 = 5;
     pub const BUSY: u32 = 6;
     pub const INVALID_OPERATION: u32 = 7;
+
+    pub const PROCESSING: u32 = 8;
 }
 
 const _: () = assert!(core::mem::size_of::<TrustedCallDescriptor>() == 24);
@@ -121,6 +142,64 @@ pub const fn validate_trusted_call(
     descriptor_ptr: u32,
     descriptor: TrustedCallDescriptor,
 ) -> Result<ValidatedTrustedCall, TrustedCallError> {
+    validate_call(shared_memory, descriptor_ptr, descriptor, None)
+}
+
+
+pub const fn validate_apdu_call(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    descriptor: TrustedCallDescriptor,
+) -> Result<ValidatedTrustedCall, TrustedCallError> {
+    validate_apdu_call_bounded(
+        shared_memory,
+        descriptor_ptr,
+        descriptor,
+        APDU_REQUEST_MAX,
+        APDU_RESPONSE_MAX,
+    )
+}
+
+
+
+pub const fn validate_apdu_call_bounded(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    descriptor: TrustedCallDescriptor,
+    request_limit: u32,
+    response_capacity: u32,
+) -> Result<ValidatedTrustedCall, TrustedCallError> {
+    if request_limit < 4
+        || request_limit > APDU_REQUEST_MAX
+        || response_capacity < 2
+        || response_capacity > APDU_RESPONSE_MAX
+    {
+        return Err(TrustedCallError::InvalidRequest);
+    }
+    if !matches!(
+        descriptor.status,
+        operation::APDU_SUBMIT
+            | operation::APDU_POLL
+            | operation::APDU_CANCEL
+            | operation::APDU_STATE
+            | operation::APDU_DISCONNECT
+    ) {
+        return Err(TrustedCallError::InvalidOperation);
+    }
+    validate_call(
+        shared_memory,
+        descriptor_ptr,
+        descriptor,
+        Some((request_limit, response_capacity)),
+    )
+}
+
+const fn validate_call(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    descriptor: TrustedCallDescriptor,
+    apdu_limits: Option<(u32, u32)>,
+) -> Result<ValidatedTrustedCall, TrustedCallError> {
     if descriptor_ptr & 3 != 0 {
         return Err(TrustedCallError::InvalidDescriptor);
     }
@@ -132,6 +211,68 @@ pub const fn validate_trusted_call(
         _ => return Err(TrustedCallError::InvalidDescriptor),
     };
     let request_range = match descriptor.status {
+        operation::COMPOSITE_MANAGEMENT => {
+            if descriptor.request_len == 0
+                || descriptor.request_len > 259
+                || descriptor.response_capacity != 2
+            {
+                return Err(TrustedCallError::InvalidRequest);
+            }
+            match AddressRange::new(descriptor.request_ptr, descriptor.request_len) {
+                Some(range) if shared_memory.contains(range) => Some(range),
+                _ => return Err(TrustedCallError::InvalidRequest),
+            }
+        }
+        operation::APDU_SUBMIT => {
+            let (request_limit, response_capacity) = match apdu_limits {
+                Some(limits) => limits,
+                None => return Err(TrustedCallError::InvalidOperation),
+            };
+            if descriptor.request_len < 4
+                || descriptor.request_len > request_limit
+                || descriptor.response_capacity != response_capacity
+            {
+                return Err(TrustedCallError::InvalidRequest);
+            }
+            match AddressRange::new(descriptor.request_ptr, descriptor.request_len) {
+                Some(range) if shared_memory.contains(range) => Some(range),
+                _ => return Err(TrustedCallError::InvalidRequest),
+            }
+        }
+        operation::APDU_POLL => {
+            let (_, response_capacity) = match apdu_limits {
+                Some(limits) => limits,
+                None => return Err(TrustedCallError::InvalidOperation),
+            };
+            if descriptor.request_len != 0 || descriptor.response_capacity != response_capacity {
+                return Err(TrustedCallError::InvalidRequest);
+            }
+            None
+        }
+        operation::APDU_CANCEL | operation::APDU_STATE | operation::APDU_DISCONNECT => {
+            if apdu_limits.is_none() {
+                return Err(TrustedCallError::InvalidOperation);
+            }
+            if descriptor.request_len != 0 || descriptor.response_capacity != 1 {
+                return Err(TrustedCallError::InvalidRequest);
+            }
+            None
+        }
+        operation::CARD_PIN_REPORT => {
+            if descriptor.request_len != 64 || descriptor.response_capacity != 64 {
+                return Err(TrustedCallError::InvalidRequest);
+            }
+            match AddressRange::new(descriptor.request_ptr, 64) {
+                Some(range) if shared_memory.contains(range) => Some(range),
+                _ => return Err(TrustedCallError::InvalidRequest),
+            }
+        }
+        operation::CARD_PIN_DISCONNECT => {
+            if descriptor.request_len != 0 || descriptor.response_capacity != 1 {
+                return Err(TrustedCallError::InvalidRequest);
+            }
+            None
+        }
         operation::SUBMIT_CBOR | operation::SUBMIT_U2F => {
             if descriptor.request_len > TRUSTED_REQUEST_MAX {
                 return Err(TrustedCallError::InvalidRequest);
@@ -158,7 +299,15 @@ pub const fn validate_trusted_call(
         }
         _ => return Err(TrustedCallError::InvalidOperation),
     };
-    if descriptor.response_capacity > TRUSTED_RESPONSE_MAX {
+    let response_limit = if matches!(
+        descriptor.status,
+        operation::APDU_SUBMIT | operation::APDU_POLL
+    ) {
+        APDU_RESPONSE_MAX
+    } else {
+        TRUSTED_RESPONSE_MAX
+    };
+    if descriptor.response_capacity > response_limit {
         return Err(TrustedCallError::InvalidResponse);
     }
     let response_range =
@@ -177,198 +326,3 @@ pub const fn validate_trusted_call(
     }
     Ok(ValidatedTrustedCall { descriptor })
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

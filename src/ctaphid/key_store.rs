@@ -1,3 +1,13 @@
+
+
+
+
+
+
+
+
+
+
 use crate::ctaphid::{
     auth_data,
     credential::{CREDENTIAL_ID_LEN, CredentialAlgorithm},
@@ -8,18 +18,50 @@ use crate::ctaphid::{
     entropy::EntropySource,
     hash::{Sha256Backend, Sha256Error, SoftwareSha256, sha256_digest_parts},
 };
+use zeroize::Zeroize;
+
 
 pub const KEY_MATERIAL_LEN: usize = CREDENTIAL_KEY_MATERIAL_LEN;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyLifecycleError {
-    BackendFailure,
-    InvalidHandle,
-}
+pub use crate::crypto_service::key_provider::KeyLifecycleError;
 
-/// Stored material may be a secret scalar or backend handle.
-/// Resource-owning stores must override the default no-op release/reset hooks.
+
+
+
+
+
 pub trait PrivateKeyStore {
+
+    fn uses_none_attestation(&self, _algorithm: CredentialAlgorithm) -> bool {
+        false
+    }
+    fn supports_hmac_secret(&self, _algorithm: CredentialAlgorithm) -> bool {
+        false
+    }
+    fn evaluate_credential_prf(
+        &mut self,
+        algorithm: CredentialAlgorithm,
+        material: &[u8; 32],
+        verified: bool,
+        salt: &[u8; 32],
+    ) -> Option<[u8; 32]> {
+        if algorithm != CredentialAlgorithm::Es256 {
+            return None;
+        }
+        let mut secret = self.hmac_secret_cred_random(material, verified)?;
+        let result = crypto::hmac_sha256_with_hash(&mut SoftwareSha256, &secret, &[salt]);
+        zeroize::Zeroize::zeroize(&mut secret);
+        result
+    }
+    fn operation_cancelled(&self) -> bool {
+        false
+    }
+    fn begin_transaction(&mut self) {}
+    fn take_created_credential(&mut self) -> Option<CreatedCredential> {
+        None
+    }
+
+
     fn release_key_material(
         &mut self,
         _algorithm: CredentialAlgorithm,
@@ -28,19 +70,24 @@ pub trait PrivateKeyStore {
         Ok(())
     }
 
+
+
     fn reset_credential_keys(&mut self) -> Result<(), KeyLifecycleError> {
         Ok(())
     }
 
+
     fn supports_algorithm(&self, algorithm: CredentialAlgorithm) -> bool {
         algorithm == CredentialAlgorithm::Es256
     }
+
 
     fn create_key_material<E: EntropySource>(
         &mut self,
         credential_id: &[u8; CREDENTIAL_ID_LEN],
         entropy: &mut E,
     ) -> Option<[u8; KEY_MATERIAL_LEN]>;
+
 
     fn create_key_material_for_algorithm<E: EntropySource>(
         &mut self,
@@ -52,10 +99,12 @@ pub trait PrivateKeyStore {
             .then(|| self.create_key_material(credential_id, entropy))?
     }
 
+
     fn public_key_xy(
         &mut self,
         key_material: &[u8; KEY_MATERIAL_LEN],
     ) -> Option<([u8; 32], [u8; 32])>;
+
 
     fn write_public_key_cose<'a>(
         &mut self,
@@ -70,6 +119,7 @@ pub trait PrivateKeyStore {
         auth_data::write_cose_key(output, &x, &y)
     }
 
+
     fn sign<'a>(
         &mut self,
         key_material: &[u8; KEY_MATERIAL_LEN],
@@ -77,6 +127,7 @@ pub trait PrivateKeyStore {
         client_data_hash: &[u8; 32],
         signature_buf: &'a mut [u8],
     ) -> Option<&'a [u8]>;
+
 
     fn sign_for_algorithm<'a>(
         &mut self,
@@ -92,6 +143,10 @@ pub trait PrivateKeyStore {
         self.sign(key_material, auth_data, client_data_hash, signature_buf)
     }
 
+
+
+
+
     fn hmac_secret_cred_random(
         &mut self,
         _key_material: &[u8; KEY_MATERIAL_LEN],
@@ -101,7 +156,34 @@ pub trait PrivateKeyStore {
     }
 }
 
-/// Additional signatures retain complete material in the journal, not external persistent slots.
+
+pub struct CreatedCredential {
+    pub(crate) id: [u8; 16],
+    pub(crate) algorithm: CredentialAlgorithm,
+    pub(crate) material: [u8; 32],
+}
+impl Drop for CreatedCredential {
+    fn drop(&mut self) {
+        self.material.zeroize();
+    }
+}
+
+#[path = "asset_key_store.rs"]
+mod asset;
+pub use asset::{AssetPrivateKeyStore, CancellationContext, NoCancellation};
+
+#[path = "slot_key_store.rs"]
+pub mod slot;
+
+
+
+
+
+
+
+
+
+
 pub struct AdditionalSignaturePrivateKeyStore<K, S> {
     fallback: K,
     additional: S,
@@ -123,6 +205,48 @@ impl<K, S> AdditionalSignaturePrivateKeyStore<K, S> {
 impl<K: PrivateKeyStore, S: CredentialSignatureBackend> PrivateKeyStore
     for AdditionalSignaturePrivateKeyStore<K, S>
 {
+    fn uses_none_attestation(&self, algorithm: CredentialAlgorithm) -> bool {
+        self.fallback.supports_algorithm(algorithm)
+            && self.fallback.uses_none_attestation(algorithm)
+    }
+    fn supports_hmac_secret(&self, a: CredentialAlgorithm) -> bool {
+        if self.fallback.supports_algorithm(a) {
+            self.fallback.supports_hmac_secret(a)
+        } else {
+            self.additional.algorithm() == a
+                && self.additional.supports_current_build()
+                && self.additional.supports_credential_prf()
+        }
+    }
+    fn evaluate_credential_prf(
+        &mut self,
+        algorithm: CredentialAlgorithm,
+        material: &[u8; 32],
+        verified: bool,
+        salt: &[u8; 32],
+    ) -> Option<[u8; 32]> {
+        if self.fallback.supports_algorithm(algorithm) {
+            self.fallback
+                .evaluate_credential_prf(algorithm, material, verified, salt)
+        } else if self.additional.algorithm() == algorithm
+            && self.additional.supports_current_build()
+            && self.additional.supports_credential_prf()
+        {
+            self.additional
+                .evaluate_credential_prf(material, verified, salt)
+        } else {
+            None
+        }
+    }
+    fn operation_cancelled(&self) -> bool {
+        self.fallback.operation_cancelled()
+    }
+    fn begin_transaction(&mut self) {
+        self.fallback.begin_transaction();
+    }
+    fn take_created_credential(&mut self) -> Option<CreatedCredential> {
+        self.fallback.take_created_credential()
+    }
     fn release_key_material(
         &mut self,
         algorithm: CredentialAlgorithm,
@@ -131,6 +255,7 @@ impl<K: PrivateKeyStore, S: CredentialSignatureBackend> PrivateKeyStore
         if self.fallback.supports_algorithm(algorithm) {
             return self.fallback.release_key_material(algorithm, material);
         }
+
 
         if self.additional.algorithm() == algorithm {
             Ok(())
@@ -254,10 +379,18 @@ fn hmac_secret_label(user_verified: bool) -> &'static [u8] {
     }
 }
 
-/// Uses material as a private scalar; callers provide storage and boundary protection.
+
+
+
+
+
+
 pub struct FlashPrivateKeyStore;
 
 impl PrivateKeyStore for FlashPrivateKeyStore {
+    fn supports_hmac_secret(&self, a: CredentialAlgorithm) -> bool {
+        a == CredentialAlgorithm::Es256
+    }
     fn create_key_material<E: EntropySource>(
         &mut self,
         _credential_id: &[u8; CREDENTIAL_ID_LEN],
@@ -299,7 +432,13 @@ impl PrivateKeyStore for FlashPrivateKeyStore {
     }
 }
 
-/// Caller-protected device root; this adapter is not a hardware security boundary.
+
+
+
+
+
+
+
 pub struct DerivedPrivateKeyStore<H = SoftwareSha256, E = SoftwareEs256> {
     device_secret: [u8; KEY_MATERIAL_LEN],
     hash: H,
@@ -307,6 +446,7 @@ pub struct DerivedPrivateKeyStore<H = SoftwareSha256, E = SoftwareEs256> {
 }
 
 impl DerivedPrivateKeyStore<SoftwareSha256> {
+
     pub const fn new(device_secret: [u8; KEY_MATERIAL_LEN]) -> Self {
         Self {
             device_secret,
@@ -315,7 +455,12 @@ impl DerivedPrivateKeyStore<SoftwareSha256> {
         }
     }
 
-    /// Public device IDs yield reproducible public-derived keys, not secret device roots.
+
+
+
+
+
+
     pub fn from_device_id(device_id: &[u8]) -> Self {
         let label = b"rp2040-fido2-device-secret-v1";
         Self::new(sha256_digest_parts(&[label, device_id]))
@@ -323,6 +468,7 @@ impl DerivedPrivateKeyStore<SoftwareSha256> {
 }
 
 impl<H: Sha256Backend> DerivedPrivateKeyStore<H, SoftwareEs256> {
+
     pub const fn new_with_hash(device_secret: [u8; KEY_MATERIAL_LEN], hash: H) -> Self {
         Self {
             device_secret,
@@ -333,7 +479,9 @@ impl<H: Sha256Backend> DerivedPrivateKeyStore<H, SoftwareEs256> {
 }
 
 impl<H: Sha256Backend> DerivedPrivateKeyStore<H, SoftwareEs256> {
-    /// Hardware hashing does not make a public device ID secret.
+
+
+
     pub fn from_device_id_with_hash(device_id: &[u8], mut hash: H) -> Result<Self, Sha256Error> {
         let label = b"rp2040-fido2-device-secret-v1";
         let mut input = [0u8; 64];
@@ -349,6 +497,7 @@ impl<H: Sha256Backend> DerivedPrivateKeyStore<H, SoftwareEs256> {
 }
 
 impl<H: Sha256Backend, E: Es256Backend> DerivedPrivateKeyStore<H, E> {
+
     pub const fn new_with_backends(
         device_secret: [u8; KEY_MATERIAL_LEN],
         hash: H,
@@ -402,6 +551,9 @@ impl<H: Sha256Backend, E: Es256Backend> DerivedPrivateKeyStore<H, E> {
 }
 
 impl<H: Sha256Backend, E: Es256Backend> PrivateKeyStore for DerivedPrivateKeyStore<H, E> {
+    fn supports_hmac_secret(&self, a: CredentialAlgorithm) -> bool {
+        a == CredentialAlgorithm::Es256
+    }
     fn create_key_material<R: EntropySource>(
         &mut self,
         credential_id: &[u8; CREDENTIAL_ID_LEN],
@@ -445,7 +597,11 @@ impl<H: Sha256Backend, E: Es256Backend> PrivateKeyStore for DerivedPrivateKeySto
     }
 }
 
-/// Element adapter owns key protection and lifecycle; default release/reset fail.
+
+
+
+
+
 pub trait SecureElement {
     fn release_key(&mut self, _material: &[u8; KEY_MATERIAL_LEN]) -> Result<(), KeyLifecycleError> {
         Err(KeyLifecycleError::BackendFailure)
@@ -455,12 +611,15 @@ pub trait SecureElement {
         Err(KeyLifecycleError::BackendFailure)
     }
 
+
     fn generate_es256_key(&mut self, key_material: &[u8; KEY_MATERIAL_LEN]) -> Option<()>;
+
 
     fn public_key_xy(
         &mut self,
         key_material: &[u8; KEY_MATERIAL_LEN],
     ) -> Option<([u8; 32], [u8; 32])>;
+
 
     fn sign<'a>(
         &mut self,
@@ -469,6 +628,7 @@ pub trait SecureElement {
         client_data_hash: &[u8; 32],
         signature_buf: &'a mut [u8],
     ) -> Option<&'a [u8]>;
+
 
     fn hmac_secret_cred_random(
         &mut self,
@@ -479,14 +639,20 @@ pub trait SecureElement {
     }
 }
 
+
+
+
+
 pub struct SecureElementPrivateKeyStore<E> {
     element: E,
 }
 
 impl<E> SecureElementPrivateKeyStore<E> {
+
     pub const fn new(element: E) -> Self {
         Self { element }
     }
+
 
     pub fn into_inner(self) -> E {
         self.element

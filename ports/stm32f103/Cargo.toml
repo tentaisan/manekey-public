@@ -1,0 +1,90 @@
+[package]
+name = "manekey-stm32f103"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[workspace]
+
+[features]
+direct = ["dep:manekey", "dep:manekey-platform-support", "dep:embedded-alloc", "dep:zeroize"]
+fido = ["direct", "manekey-platform-support/object-media", "manekey/ctap2-no-resident-key"]
+piv = ["direct", "manekey-platform-support/piv-media", "manekey-platform-support/compose-piv", "manekey-platform-support/object-snapshot-heap", "manekey-platform-support/boxed-ap-owner"]
+openpgp = ["direct", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/compose-openpgp", "manekey-platform-support/object-snapshot-heap", "manekey-platform-support/boxed-ap-owner"]
+compact-card = ["direct", "dep:critical-section", "manekey/p256-compact-card-provider", "manekey/piv-no-certificate-import", "dep:sha2", "manekey/p256-external-sign"]
+setup = ["fido", "piv", "openpgp", "manekey-platform-support/maintenance-polling-usb", "usb-device/control-buffer-256"]
+task = []
+mpu = ["fido", "compact-card", "manekey/arm-m-thread-once"]
+
+[dependencies]
+panic-halt = "1"
+usb-device = "=0.3.2"
+
+[dependencies.cortex-m]
+version = "0.7"
+features = ["critical-section-single-core"]
+
+[dependencies.cortex-m-rt]
+version = "0.7"
+features = ["paint-stack", "set-sp", "set-vtor"]
+
+[dependencies.critical-section]
+version = "1"
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+optional = true
+features = ["usb-device-transport", "ctaphid-small-message-buffers", "trusted-no-private-request-copy", "storage-page-1k", "critical-section-atomics", "p256-scalar-signing", "ctap1-disabled", "ctap2-no-client-pin", "ctap2-no-credential-management", "managed-key-heap-page", "object-snapshot-no-large-stack", "object-snapshot-wrapped-owned-load-experimental"]
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.sha2]
+version = "0.11"
+default-features = false
+optional = true
+
+[dependencies.stm32f1xx-hal]
+version = "=0.11.0"
+features = ["stm32f103", "medium"]
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+panic = "abort"
+
+[[bin]]
+name = "stm32f103_usb_direct"
+path = "src/bin/stm32f103_usb_direct.rs"
+required-features = ["direct"]
+
+[[bin]]
+name = "stm32f103_usb_setup"
+path = "src/bin/stm32f103_usb_setup.rs"
+required-features = ["setup"]
+
+[[bin]]
+name = "stm32f103_usb_mpu"
+path = "src/bin/stm32f103_usb_mpu.rs"
+required-features = ["mpu"]

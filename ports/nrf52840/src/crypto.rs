@@ -4,9 +4,16 @@
 // 5e30a47bc3ea1f664c9e6845b146ce88980bddfd.
 // Modified: direct MMIO, bounded polling, one-shot hashing and shared RAM scratch.
 
+
+
+
+
+
+
 #[cfg(feature = "client-pin-volatile")]
 use core::cell::RefCell;
 use manekey::ctaphid::hash::{Sha256Backend, Sha256Error};
+
 
 const SHA256_PARTS_SCRATCH_LEN: usize = 256;
 
@@ -29,6 +36,8 @@ impl Cc310Error {
 /// Exclusive CryptoCell SHA-256 handle; direct inputs must be DMA-readable RAM.
 /// Poll limits are iterations, not wall-clock deadlines.
 pub struct Cc310Sha256 {
+
+
     parts_scratch: [u8; SHA256_PARTS_SCRATCH_LEN],
 }
 
@@ -76,19 +85,27 @@ impl Cc310Sha256 {
     const INTERRUPT_MASK_ERRORS_ONLY: u32 = (1 << 8) | (1 << 9) | (1 << 10);
     const WAIT_SPINS: usize = 1_000_000;
 
+
+
+
+
+
+
+
     /// # Safety
-    /// Exclusively own CryptoCell across all drivers, interrupts and DMA operations.
-    /// Direct hash inputs must remain in DMA-readable RAM until the operation returns.
-    pub unsafe fn new_unchecked() -> Self {
+/// Exclusively own CryptoCell across all drivers, interrupts and DMA operations.
+/// Direct hash inputs must remain in DMA-readable RAM until the operation returns.
+pub unsafe fn new_unchecked() -> Self {
         Self {
             parts_scratch: [0; SHA256_PARTS_SCRATCH_LEN],
         }
     }
 
     /// Requires DMA-readable RAM input; flash/rodata inputs must be copied first.
-    pub fn digest_direct(&self, data: &[u8]) -> Result<[u8; 32], Cc310Error> {
+pub fn digest_direct(&self, data: &[u8]) -> Result<[u8; 32], Cc310Error> {
         self.enable()?;
         let result = self.start_hash(data).map(|()| self.read_digest());
+
 
         self.disable();
         result
@@ -220,6 +237,8 @@ impl Cc310Sha256 {
 
     fn clear_parts_scratch(&mut self) {
         for byte in &mut self.parts_scratch {
+
+
             unsafe { core::ptr::write_volatile(byte, 0) };
         }
     }
@@ -255,6 +274,36 @@ impl Sha256Backend for Cc310Sha256 {
 #[cfg(feature = "client-pin-volatile")]
 pub type SharedCc310Peripheral = critical_section::Mutex<RefCell<Cc310Sha256>>;
 
+#[cfg(feature = "nrf-cc310-rsa-keygen")]
+static CC310_LEASE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "nrf-cc310-rsa-keygen")]
+#[unsafe(no_mangle)]
+pub extern "C" fn manekey_cc310_lease_acquire() -> i32 {
+    use core::sync::atomic::Ordering;
+    i32::from(CC310_LEASE.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok())
+}
+
+#[cfg(feature = "nrf-cc310-rsa-keygen")]
+#[unsafe(no_mangle)]
+pub extern "C" fn manekey_cc310_lease_release() {
+    CC310_LEASE.store(false, core::sync::atomic::Ordering::Release);
+}
+
+#[cfg(feature = "nrf-cc310-rsa-keygen")]
+struct Cc310Lease;
+#[cfg(feature = "nrf-cc310-rsa-keygen")]
+impl Cc310Lease {
+    fn acquire() -> Result<Self, Sha256Error> {
+        if manekey_cc310_lease_acquire() == 1 { Ok(Self) } else { Err(Sha256Error::HardwareUnavailable) }
+    }
+}
+#[cfg(feature = "nrf-cc310-rsa-keygen")]
+impl Drop for Cc310Lease {
+    fn drop(&mut self) { manekey_cc310_lease_release(); }
+}
+
+
 #[cfg(feature = "client-pin-volatile")]
 #[derive(Clone, Copy)]
 /// Serializes shared SHA access only; exclude other CryptoCell drivers and reentry.
@@ -272,10 +321,23 @@ impl SharedCc310Sha256 {
 #[cfg(feature = "client-pin-volatile")]
 impl Sha256Backend for SharedCc310Sha256 {
     fn digest(&mut self, data: &[u8]) -> Result<[u8; 32], Sha256Error> {
+        #[cfg(feature = "nrf-cc310-rsa-keygen")]
+        let _lease = Cc310Lease::acquire()?;
         critical_section::with(|cs| self.shared.borrow_ref_mut(cs).digest(data))
     }
 
     fn digest_parts(&mut self, parts: &[&[u8]]) -> Result<[u8; 32], Sha256Error> {
+        #[cfg(feature = "nrf-cc310-rsa-keygen")]
+        let _lease = Cc310Lease::acquire()?;
+        critical_section::with(|cs| self.shared.borrow_ref_mut(cs).digest_parts(parts))
+    }
+}
+
+#[cfg(feature = "nrf-composite-ecc-existing-experimental")]
+impl manekey::crypto_service::hash::SharedSha256 for SharedCc310Sha256 {
+    fn digest_parts(&self, parts: &[&[u8]]) -> Result<[u8; 32], Sha256Error> {
+        #[cfg(feature = "nrf-cc310-rsa-keygen")]
+        let _lease = Cc310Lease::acquire()?;
         critical_section::with(|cs| self.shared.borrow_ref_mut(cs).digest_parts(parts))
     }
 }

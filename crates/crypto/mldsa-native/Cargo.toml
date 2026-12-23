@@ -16,6 +16,9 @@ name = "manekey_mldsa_native"
 path = "src/lib.rs"
 doctest = false
 
+[features]
+heap-scratch = []
+
 [build-dependencies]
 cc = "1"
 

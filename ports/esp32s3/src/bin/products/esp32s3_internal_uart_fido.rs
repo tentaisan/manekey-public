@@ -1,5 +1,15 @@
+
+
+
+
+
+
+
 #![no_std]
 #![no_main]
+
+
+
 
 use esp_backtrace as _;
 use esp_hal::{
@@ -9,9 +19,16 @@ use esp_hal::{
     uart::{Config as UartConfig, Uart},
 };
 use esp_println::println;
+use esp32s3::board::{INTERNAL_UART_RX_GPIO, INTERNAL_UART_TX_GPIO};
+#[cfg(not(feature = "client-pin-flash"))]
+use esp32s3::fido::{EspTrustedDispatcher, build_internal_dispatcher_from_parts};
+#[cfg(feature = "client-pin-flash")]
 use esp32s3::{
-    board::{INTERNAL_UART_RX_GPIO, INTERNAL_UART_TX_GPIO},
-    fido::{EspTrustedDispatcher, build_internal_dispatcher_from_parts},
+    fido::{
+        EspSharedTrustedDispatcher as EspTrustedDispatcher,
+        build_internal_flash_dispatcher_from_parts,
+    },
+    storage::{SharedEspFlash, new_multicore_shared_esp_flash},
 };
 use manekey::{
     frontend::{
@@ -31,6 +48,8 @@ type InternalFrontend = InterconnectCtap2Frontend<UART_REQUEST_FRAME_MAX>;
 static ARBITER: StaticCell<IngressArbiter<EspTrustedDispatcher>> = StaticCell::new();
 static FRONTEND: StaticCell<InternalFrontend> = StaticCell::new();
 static RESPONSE: StaticCell<[u8; UART_RESPONSE_FRAME_MAX]> = StaticCell::new();
+#[cfg(feature = "client-pin-flash")]
+static FLASH: StaticCell<SharedEspFlash<'static>> = StaticCell::new();
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -40,8 +59,16 @@ fn main() -> ! {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
     let _trng_source = TrngSource::new(peripherals.RNG, peripherals.ADC1);
+    #[cfg(not(feature = "client-pin-flash"))]
     let dispatcher = build_internal_dispatcher_from_parts(
         peripherals.FLASH,
+        peripherals.GPIO2,
+        peripherals.SHA,
+        peripherals.AES,
+    );
+    #[cfg(feature = "client-pin-flash")]
+    let dispatcher = build_internal_flash_dispatcher_from_parts(
+        FLASH.init(new_multicore_shared_esp_flash(peripherals.FLASH)),
         peripherals.GPIO2,
         peripherals.SHA,
         peripherals.AES,

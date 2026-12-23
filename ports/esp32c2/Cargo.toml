@@ -1,0 +1,187 @@
+[package]
+name = "esp8684"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+log-none = []
+c2-software-piv-aes = []
+c2-setup = ["ap-three-app-setup", "dep:embassy-executor", "dep:embassy-futures", "dep:embassy-time", "dep:esp-alloc", "dep:esp-rtos"]
+ap-three-app-setup = ["ap-ecc-composite", "dep:zeroize", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-batch-maintenance"]
+ap-piv-media = ["ap-object-media", "manekey-platform-support/piv-media", "manekey-platform-support/object-snapshot-heap"]
+ap-openpgp-ecc-media = ["ap-object-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap"]
+ap-object-media = ["internal-uart", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-ecc-composite = ["ap-piv-media", "ap-openpgp-ecc-media", "manekey-platform-support/composite-media", "manekey/object-mailbox", "c2-software-piv-aes"]
+internal-uart = ["client-pin-flash", "flash-managed-keys"]
+ml-dsa-mldsa-native-backend = ["manekey/trusted-boundary-ml-dsa-mldsa-native-experimental"]
+internal-uart-ml-dsa-mldsa-native = ["internal-uart", "ml-dsa-mldsa-native-backend"]
+client-pin-flash = ["shared-flash"]
+shared-flash = ["dep:embassy-sync", "dep:static_cell", "dep:esp-storage", "dep:embedded-storage"]
+flash-managed-keys = ["client-pin-flash"]
+log-uart = []
+status-led-gpio8 = ["internal-uart"]
+ap-single-core = ["shared-flash", "dep:manekey-platform-support", "manekey-platform-support/object-media", "manekey-platform-support/object-snapshot-compact-experimental"]
+ap-single-piv = ["ap-single-core", "manekey-platform-support/piv-media", "manekey-platform-support/compose-piv", "manekey-platform-support/boxed-ap-owner"]
+ap-single-openpgp = ["ap-single-core", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/compose-openpgp", "manekey-platform-support/boxed-ap-owner"]
+ap-single-uart = ["internal-uart", "ap-single-core", "dep:embassy-executor", "dep:embassy-futures", "dep:embassy-time", "dep:esp-alloc", "dep:esp-rtos"]
+ap-single-task = ["ap-single-uart"]
+ap-single-hw-ecc = ["ap-single-uart", "manekey/p256-external-point", "dep:zeroize", "dep:subtle"]
+ap-single-hw-sha = ["ap-single-uart", "manekey/card-external-sha256", "dep:zeroize"]
+
+[dependencies]
+nb = "1"
+
+[dependencies.embassy-executor]
+version = "0.10"
+optional = true
+
+[dependencies.embassy-futures]
+version = "0.1"
+optional = true
+
+[dependencies.embassy-time]
+version = "0.5"
+optional = true
+
+[dependencies.esp-alloc]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+optional = true
+
+[dependencies.esp-rtos]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+optional = true
+features = ["esp32c2", "embassy", "esp-alloc", "esp-radio", "log-04"]
+
+[dependencies.esp-hal]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32c2", "rt", "unstable"]
+
+[dependencies.esp-backtrace]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32c2", "println"]
+
+[dependencies.esp-bootloader-esp-idf]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32c2"]
+
+[dependencies.esp-println]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+default-features = false
+features = ["esp32c2", "uart", "critical-section"]
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.embassy-sync]
+version = "0.7"
+optional = true
+
+[dependencies.static_cell]
+version = "2"
+optional = true
+
+[dependencies.esp-storage]
+git = "https://github.com/esp-rs/esp-hal"
+rev = "54c2374e"
+features = ["esp32c2", "bytewise-read"]
+optional = true
+
+[dependencies.embedded-storage]
+version = "0.3"
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
+[dependencies.subtle]
+version = "2.6"
+default-features = false
+optional = true
+
+[profile.release]
+codegen-units = 1
+debug = 2
+incremental = false
+lto = "fat"
+opt-level = 3
+panic = "abort"
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(feature, values(\"ml-dsa-runtime-diagnostics\", \"ml-dsa-fips204-backend\", \"ble-dual-core\", \"multicore-flash\", \"experimental-ml-dsa-fips204\", \"experimental-ml-dsa-mldsa-native\"))"]
+
+[patch.crates-io.embassy-embedded-hal]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-executor]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-executor-macros]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-futures]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-hal-internal]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-sync]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time-driver]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time-queue-utils]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[[bin]]
+name = "esp8684_internal_uart_fido"
+path = "src/bin/esp8684_internal_uart_fido.rs"
+required-features = ["internal-uart", "log-uart"]
+
+[[bin]]
+name = "esp8684_uart_card"
+path = "src/bin/esp8684_uart_card.rs"
+required-features = ["ap-single-uart", "log-uart"]
+
+[[bin]]
+name = "esp8684_3ap_setup"
+path = "src/bin/esp8684_3ap_setup.rs"
+required-features = ["c2-setup", "log-none"]

@@ -1,3 +1,18 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 use core::cell::RefCell;
 use defmt::unwrap;
 #[cfg(feature = "ble-security")]
@@ -28,6 +43,65 @@ use trouble_host::prelude::*;
 use {defmt_rtt as _, panic_probe as _};
 
 const CONNECTIONS_MAX: usize = 1;
+#[cfg(feature = "nrf54-3ap-composite")]
+#[global_allocator]
+static AP_ALLOCATOR: embedded_alloc::LlffHeap = embedded_alloc::LlffHeap::empty();
+#[cfg(feature = "nrf54-3ap-composite")]
+#[repr(align(8))]
+struct ApHeap([u8; 32768]);
+#[cfg(feature = "nrf54-3ap-composite")]
+static mut AP_HEAP: ApHeap = ApHeap([0; 32768]);
+#[cfg(feature = "nrf54-3ap-composite")]
+static AP_RESERVED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+#[cfg(all(feature = "nrf54-3ap-composite", not(any(feature = "nrf54-3ap-task-candidate", any()                                 ))))]
+static AP_OWNER: StaticCell<core::mem::MaybeUninit<nrf54l15::composite_owner::Owner>> =
+    StaticCell::new();
+#[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+static AP_OWNER: StaticCell<core::mem::MaybeUninit<nrf54l15::composite_owner::TaskOwner>> = StaticCell::new();
+#[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+static AP_SHARED: manekey::boundary::apdu_mailbox::Shared<1024, 1026> = manekey::boundary::apdu_mailbox::Shared::new();
+#[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+static AP_FAULT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+
+
+
+
+
+
+
+#[cfg(feature = "nrf54-3ap-candidate")]
+#[unsafe(no_mangle)]
+#[used]
+static MANEKEY_NRF54_3AP_CANDIDATE: u32 = 0x4d4b_3343;
+#[cfg(feature = "nrf54-3ap-direct-candidate")]
+#[unsafe(no_mangle)]
+#[used]
+static MANEKEY_NRF54_3AP_DIRECT_CANDIDATE: u32 = 0x4d4b_4443;
+
+
+
+
+#[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+#[unsafe(no_mangle)]
+#[used]
+static MANEKEY_NRF54_3AP_AP_TASK: u32 = 0x4d4b_4150;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const L2CAP_CHANNELS_MAX: usize = 3;
 #[cfg(not(any(
     feature = "experimental-ml-dsa-fips204",
@@ -35,6 +109,8 @@ const L2CAP_CHANNELS_MAX: usize = 3;
     feature = "experimental-ml-dsa-mldsa-native"
 )))]
 const MAX_FRAGMENT: usize = CONTROL_POINT_LENGTH_MIN;
+
+
 
 #[cfg(any(
     feature = "experimental-ml-dsa-fips204",
@@ -238,6 +314,70 @@ async fn trusted_task(
     nrf54l15::mailbox::run_local_trusted_worker(worker).await
 }
 
+#[cfg(all(feature = "nrf54-3ap-composite", not(any(feature = "nrf54-3ap-task-candidate", any()                                 ))))]
+#[embassy_executor::task]
+async fn three_app_uart_task(
+    uart: embassy_nrf::buffered_uarte::BufferedUarte<'static>,
+    arbiter: &'static SelectedArbiter,
+    owner: &'static mut nrf54l15::composite_owner::Owner,
+) -> ! {
+    let mut hid_request = [0u8; manekey::ctaphid::trusted::TRUSTED_REQUEST_MAX];
+    let mut hid_response = [0u8; manekey::ctaphid::trusted::TRUSTED_RESPONSE_MAX];
+    let mut ccid_request = [0u8; 2048];
+    let mut ccid_response = [0u8; 2048];
+    nrf54l15::composite_uart::run_three_app(
+        uart,
+        arbiter,
+        manekey::frontend::apdu::BorrowedApdu(owner),
+        &mut hid_request,
+        &mut hid_response,
+        &mut ccid_request,
+        &mut ccid_response,
+    )
+    .await
+}
+
+#[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+fn ap_clock() -> u32 { embassy_time::Instant::now().as_millis() as u32 }
+
+#[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+#[embassy_executor::task]
+async fn ap_task(worker: &'static mut nrf54l15::composite_owner::TaskOwner, arbiter: &'static SelectedArbiter) -> ! {
+    use core::sync::atomic::Ordering;
+    use manekey::boundary::{apdu_mailbox::pump_mailbox_when_fido_idle, mailbox::MailboxState};
+    loop {
+        if AP_RESERVED.load(Ordering::Acquire) && !AP_FAULT.load(Ordering::Acquire) {
+            arbiter.lock(|cell| {
+                let arbiter = cell.borrow();
+                let idle = match nrf54l15::mailbox::NRF54_MAILBOX.state() {
+                    Ok(state) => state == MailboxState::Idle && !arbiter.is_busy(),
+                    Err(_) => {
+                        AP_RESERVED.store(true, Ordering::Release);
+                        AP_FAULT.store(true, Ordering::Release);
+                        return;
+                    }
+                };
+                if pump_mailbox_when_fido_idle(!idle, worker, &AP_SHARED, ap_clock, &AP_FAULT).is_err() {
+                    AP_RESERVED.store(true, Ordering::Release);
+                    AP_FAULT.store(true, Ordering::Release);
+                }
+            });
+        }
+        Timer::after_millis(1).await;
+    }
+}
+
+#[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+#[embassy_executor::task]
+async fn three_app_uart_task(uart: embassy_nrf::buffered_uarte::BufferedUarte<'static>, arbiter: &'static SelectedArbiter) -> ! {
+    let frontend = manekey::boundary::apdu_mailbox::FrontendInto::new(&AP_SHARED, ap_clock, 60_000).expect("AP mailbox configuration");
+    let mut hid_request = [0u8; manekey::ctaphid::trusted::TRUSTED_REQUEST_MAX];
+    let mut hid_response = [0u8; manekey::ctaphid::trusted::TRUSTED_RESPONSE_MAX];
+    let mut ccid_request = [0u8; 2048];
+    let mut ccid_response = [0u8; 2048];
+    nrf54l15::composite_uart::run_three_app(uart, arbiter, frontend, &mut hid_request, &mut hid_response, &mut ccid_request, &mut ccid_response).await
+}
+
 fn build_sdc<'d, const N: usize>(
     p: sdc::Peripherals<'d>,
     rng: &'d mut nrf54l15::entropy::SharedNrf54Rng,
@@ -257,11 +397,16 @@ async fn notify_fragments(
     fragments: &BleFidoFragmentQueue<MAX_FRAGMENTS, MAX_FRAGMENT>,
 ) -> Result<(), trouble_host::Error> {
     for (_index, fragment) in fragments.fragments().enumerate() {
+
+
         server.fido.status.notify_raw(conn, fragment, false).await?;
         if NOTIFY_FRAGMENT_GAP_MS != 0 {
             Timer::after_millis(NOTIFY_FRAGMENT_GAP_MS).await;
         }
     }
+
+
+
 
     Ok(())
 }
@@ -270,12 +415,43 @@ async fn notify_fragments(
 /// Initialize static owners once in Secure thread mode with matching MPSL/SDC runtime and reserved media.
 /// Dual-task separation is cooperative, not TrustZone isolation.
 async fn main(spawner: Spawner) {
+    #[cfg(feature = "nrf54-3ap-candidate")]
+    core::hint::black_box(&MANEKEY_NRF54_3AP_CANDIDATE);
+    #[cfg(feature = "nrf54-3ap-direct-candidate")]
+    core::hint::black_box(&MANEKEY_NRF54_3AP_DIRECT_CANDIDATE);
+
+
+    #[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+    core::hint::black_box(&MANEKEY_NRF54_3AP_AP_TASK);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     nrf54l15::board::prepare_cmsis_dap_reset();
     let mut config: config::Config = Default::default();
     config.clock_speed = config::ClockSpeed::CK128;
     config.hfclk_source = config::HfclkSource::ExternalXtal;
     config.lfclk_source = config::LfclkSource::ExternalXtal;
     let p = embassy_nrf::init(config);
+
+
+
 
     #[cfg(feature = "ble-virtual-hid-experimental")]
     let virtual_uart = {
@@ -294,6 +470,8 @@ async fn main(spawner: Spawner) {
             uart_config,
         );
 
+
+
         embassy_nrf::pac::UARTE21_S
             .frametimeout()
             .write(|w| w.set_countertop(512));
@@ -306,6 +484,7 @@ async fn main(spawner: Spawner) {
         );
         uart
     };
+
 
     spawner.spawn(unwrap!(nrf54l15::ui::user_led_task(p.P2_00)));
     #[cfg(feature = "up-always-present")]
@@ -340,6 +519,8 @@ async fn main(spawner: Spawner) {
     )));
     spawner.spawn(unwrap!(mpsl_task(&*mpsl)));
 
+
+
     let sdc_p = sdc::Peripherals::new(
         p.PPI00_CH1,
         p.PPI00_CH3,
@@ -368,17 +549,60 @@ async fn main(spawner: Spawner) {
     #[cfg(feature = "cracen-p256-experimental")]
     nrf54l15::crypto::init_pka(p.CRYPTO_PKA, shared_rng);
 
+
+
+
+
+
+
+
+
+
+
+    #[cfg(feature = "nrf54-3ap-rsa-hw")]
+    nrf54l15::crypto::rsa_callback_public_kat().expect("CRACEN RSA callback KAT");
+
+
     let mut sdc_rng = shared_rng;
     let mut sdc_mem = sdc::Mem::<4720>::new();
     let controller = unwrap!(build_sdc(sdc_p, &mut sdc_rng, mpsl, &mut sdc_mem));
+
 
     let entropy = match nrf54l15::entropy::build_entropy(shared_rng) {
         Ok(entropy) => entropy,
         Err(_) => panic!(),
     };
     let rram = nrf54l15::storage::init_shared_rram(embassy_nrf::rramc::Nvmc::new(p.RRAMC));
+    #[cfg(feature = "nrf54-3ap-composite")]
+    let ap_owner = {
+
+        unsafe {
+            AP_ALLOCATOR.init(
+                core::ptr::addr_of_mut!(AP_HEAP.0).cast::<u8>() as usize,
+                32768,
+            );
+        }
+        #[cfg(not(any(feature = "nrf54-3ap-task-candidate", any()                                 )))]
+        let opened = nrf54l15::composite_owner::open_existing(
+            AP_OWNER.init(core::mem::MaybeUninit::uninit()),
+            rram,
+            shared_rng,
+        );
+        #[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+        let opened = nrf54l15::composite_owner::open_task(AP_OWNER.init(core::mem::MaybeUninit::uninit()), rram, shared_rng);
+        match opened {
+            Ok(owner) => owner,
+            Err(_) => panic!("existing AP media unavailable"),
+        }
+    };
     #[cfg(feature = "ble-security")]
     let mut bond_store = nrf54l15::storage::Nrf54RramBondStore::new(rram);
+
+
+
+
+
+
 
     #[cfg(feature = "nrf54l15-dual-task")]
     let arbiter = {
@@ -395,15 +619,18 @@ async fn main(spawner: Spawner) {
         let worker =
             TRUSTED_WORKER.init(nrf54l15::mailbox::Nrf54LocalTrustedWorker::new(dispatcher));
         spawner.spawn(unwrap!(trusted_task(worker)));
+        let backend = nrf54l15::mailbox::local_mailbox_backend();
+        #[cfg(feature = "nrf54-3ap-composite")]
+        let backend =
+            manekey::frontend::ingress::external_apdu::FidoGate::new(backend, &AP_RESERVED);
         ARBITER.init(Mutex::new(RefCell::new(
-            manekey::frontend::ingress::IngressArbiter::new(
-                nrf54l15::mailbox::local_mailbox_backend(),
-            ),
+            manekey::frontend::ingress::IngressArbiter::new(backend),
         )))
     };
     #[cfg(all(
         not(feature = "nrf54l15-dual-task"),
-        feature = "ble-virtual-hid-experimental"
+        feature = "ble-virtual-hid-experimental",
+        not(feature = "nrf54-3ap-composite")
     ))]
     let arbiter = ARBITER.init(Mutex::new(RefCell::new(
         nrf54l15::fido::build_rram_ble_virtual_hid_arbiter(
@@ -413,6 +640,19 @@ async fn main(spawner: Spawner) {
             &nrf54l15::ui::USER_LED_STATUS,
         ),
     )));
+    #[cfg(all(not(feature = "nrf54l15-dual-task"), feature = "nrf54-3ap-composite"))]
+    let arbiter = {
+        let dispatcher = nrf54l15::fido::build_rram_dispatcher_with_transports(
+            presence, entropy, rram, &nrf54l15::ui::USER_LED_STATUS,
+            manekey::transport::USB_BLE_TRANSPORTS,
+        );
+        let backend = manekey::frontend::ingress::external_apdu::FidoGate::new(
+            dispatcher, &AP_RESERVED,
+        );
+        ARBITER.init(Mutex::new(RefCell::new(
+            manekey::frontend::ingress::IngressArbiter::new(backend),
+        )))
+    };
     #[cfg(all(
         not(feature = "nrf54l15-dual-task"),
         not(feature = "ble-virtual-hid-experimental")
@@ -427,12 +667,26 @@ async fn main(spawner: Spawner) {
     )));
     let mut fido = nrf54l15::ble_ingress::SharedBleIngressFrontend::new(MAX_FRAGMENT, arbiter);
 
-    #[cfg(feature = "ble-virtual-hid-experimental")]
+    #[cfg(all(
+        feature = "ble-virtual-hid-experimental",
+        not(feature = "nrf54-3ap-composite")
+    ))]
     {
         spawner.spawn(unwrap!(nrf54l15::samd11_virtual_hid::task(
             virtual_uart,
             arbiter
         )));
+    }
+    #[cfg(all(feature = "nrf54-3ap-composite", not(any(feature = "nrf54-3ap-task-candidate", any()                                 ))))]
+    spawner.spawn(unwrap!(three_app_uart_task(
+        virtual_uart,
+        arbiter,
+        ap_owner
+    )));
+    #[cfg(any(feature = "nrf54-3ap-task-candidate", any()                                 ))]
+    {
+        spawner.spawn(unwrap!(ap_task(ap_owner, arbiter)));
+        spawner.spawn(unwrap!(three_app_uart_task(virtual_uart, arbiter)));
     }
 
     let profile = FidoBleProfile::manekey();
@@ -459,6 +713,8 @@ async fn main(spawner: Spawner) {
     )));
     #[cfg(not(feature = "ble-security"))]
     let server = unwrap!(Server::new_default("ManeKey nRF54 P0"));
+
+
 
     join(runner.run(), async {
 

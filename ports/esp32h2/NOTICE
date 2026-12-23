@@ -1,0 +1,7 @@
+License scope
+
+Original ManeKey port integration is licensed under AGPL-3.0-only.
+Upstream materials and dependencies retain their own licenses and notices.
+This package license does not relicense those materials or grant additional
+rights over ESP SDK dependencies. Shared ManeKey components retain the license
+specified by their original source and package.

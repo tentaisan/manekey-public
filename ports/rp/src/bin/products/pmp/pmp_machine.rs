@@ -4,6 +4,57 @@ use manekey::boundary::pmp_stack::MachineTrapStack as CommonMachineTrapStack;
 const MSTATUS_MPP_MASK: usize = 0x3 << 11;
 const M_TRAP_STACK_GUARD_WORDS: usize = 8;
 
+#[cfg(feature = "riscv-pmp-composite-owner-common")]
+core::arch::global_asm!(
+    r#"
+    .section .text.pmp_boot_stack_call, "ax"
+    .global manekey_pmp_boot_stack_call
+    .align 2
+manekey_pmp_boot_stack_call:
+    csrrci t1, mstatus, 8
+    mv t0, sp
+    mv sp, a0
+    addi sp, sp, -16
+    sw t0, 0(sp)
+    sw ra, 4(sp)
+    sw t1, 8(sp)
+    mv a0, a2
+    jalr a1
+    lw t1, 8(sp)
+    lw ra, 4(sp)
+    lw t0, 0(sp)
+    mv sp, t0
+    andi t1, t1, 8
+    csrs mstatus, t1
+    ret
+"#
+);
+
+
+
+
+
+
+#[cfg(feature = "riscv-pmp-composite-owner-common")]
+pub unsafe fn with_boot_owner_stack(callback: extern "C" fn(*mut ()), context: *mut ()) -> bool {
+    unsafe extern "C" {
+        fn manekey_pmp_boot_stack_call(
+            top: usize,
+            callback: extern "C" fn(*mut ()),
+            context: *mut (),
+        );
+    }
+    let top = unsafe { m_trap_stack_top() };
+    if top & 15 != 0 {
+        return false;
+    }
+    unsafe {
+        init_machine_trap_stack_guard();
+        manekey_pmp_boot_stack_call(top, callback, context);
+    }
+    machine_trap_stack_guard_ok()
+}
+
 fn machine_trap_stack_view() -> CommonMachineTrapStack {
     unsafe {
         CommonMachineTrapStack::new(
@@ -38,9 +89,20 @@ pub unsafe fn init_machine_trap_stack_guard() {
     unsafe { machine_trap_stack_view().initialize_guard() };
 }
 
+
+
+
+
+
 pub fn machine_trap_stack_guard_ok() -> bool {
     machine_trap_stack_view().guard_ok()
 }
+
+
+
+
+
+
 
 /// # Safety
 /// Install a valid aligned monitor vector before enabling traps or entering user mode.

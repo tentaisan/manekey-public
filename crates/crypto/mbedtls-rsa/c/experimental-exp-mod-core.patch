@@ -1,0 +1,66 @@
+--- a/library/bignum_core.c
++++ b/library/bignum_core.c
+@@ -847,7 +847,7 @@
+  * (The difference is that the body in our loop processes a single bit instead
+  * of a full window.)
+  */
+-static void mbedtls_mpi_core_exp_mod_optionally_safe(mbedtls_mpi_uint *X,
++static int mbedtls_mpi_core_exp_mod_optionally_safe(mbedtls_mpi_uint *X,
+                                                      const mbedtls_mpi_uint *A,
+                                                      const mbedtls_mpi_uint *N,
+                                                      size_t AN_limbs,
+@@ -855,7 +855,9 @@
+                                                      size_t E_limbs,
+                                                      int E_public,
+                                                      const mbedtls_mpi_uint *RR,
+-                                                     mbedtls_mpi_uint *T)
++                                                     mbedtls_mpi_uint *T,
++                                                     int (*progress)(void *),
++                                                     void *progress_ctx)
+ {
+     /* We'll process the bits of E from most significant
+      * (limb_index=E_limbs-1, E_bit_index=biL-1) to least significant
+@@ -902,6 +904,13 @@
+     mbedtls_mpi_uint window = 0;
+ 
+     do {
++        /* Secret mode scans complete limbs; this schedule uses only indices. */
++        if (progress != NULL && E_bit_index % 32 == 0 &&
++            progress(progress_ctx) != 0) {
++            mbedtls_platform_zeroize(X, AN_limbs * sizeof(*X));
++            mbedtls_platform_zeroize(T, mbedtls_mpi_core_exp_mod_working_limbs(AN_limbs, E_limbs) * sizeof(*T));
++            return -1;
++        }
+         /* Square */
+         mbedtls_mpi_core_montmul(X, X, X, AN_limbs, N, AN_limbs, mm, temp);
+ 
+@@ -931,6 +940,7 @@
+             window_bits = 0;
+         }
+     } while (!(E_bit_index == 0 && E_limb_index == 0));
++    return 0;
+ }
+ 
+ void mbedtls_mpi_core_exp_mod(mbedtls_mpi_uint *X,
+@@ -948,7 +958,9 @@
+                                              E_limbs,
+                                              MBEDTLS_MPI_IS_SECRET,
+                                              RR,
+-                                             T);
++                                             T,
++                                             NULL,
++                                             NULL);
+ }
+ 
+ void mbedtls_mpi_core_exp_mod_unsafe(mbedtls_mpi_uint *X,
+@@ -966,7 +978,9 @@
+                                              E_limbs,
+                                              MBEDTLS_MPI_IS_PUBLIC,
+                                              RR,
+-                                             T);
++                                             T,
++                                             NULL,
++                                             NULL);
+ }
+ 
+ mbedtls_mpi_uint mbedtls_mpi_core_sub_int(mbedtls_mpi_uint *X,

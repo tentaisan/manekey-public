@@ -1,40 +1,30 @@
 # Linux UHID
 
-A Linux userspace FIDO implementation using the kernel UHID interface.
-The product provides ES256, OS entropy, persistent storage and explicit presence
-handling. Kernel device access and application presence policy must be configured
-by the operator; this is not a hardware-isolated authenticator.
+A Linux userspace implementation. The kernel UHID interface exposes FIDO.
+A local vpcd connection provides APDU access to FIDO, PIV and OpenPGP Card.
+The two FIDO transports share one credential store and confirmation flow.
 
-## Boundaries
+## Build and run
 
-Transport and authentication services run inside one userspace process.
-Linux process protection does not isolate those components from each other.
-File permissions and explicit presence policy are host responsibilities;
-this port does not create an MPU/PMP/TrustZone boundary.
-
-## Local package
-
-GitHub checks this product build but does not upload its binary or include it
-in Releases. Binary distribution is limited to Pico and Pico 2 firmware.
-From the project root, run:
+Install Rust 1.98.1, pkg-config and the OpenSSL development headers. Run from
+this directory:
 
 ```sh
-bash scripts/build-host-release.sh linux-uhid
+cargo build --release --locked --target x86_64-unknown-linux-gnu \
+  --features composite,openpgp --bins
 ```
 
-The package is `dist/manekey-linux-uhid.tar.gz` and contains the product artifact,
-checksums, usage notes and project license files. Before distributing a local
-package, satisfy all applicable dependency license/source obligations.
-
-## Build
-
-Install Rust 1.98.1. Run from this directory:
+Binaries are under `target/x86_64-unknown-linux-gnu/release/`. For FIDO only,
+run `uhid-fido STORAGE_DIRECTORY [UHID_PATH]`. The default UHID endpoint is
+`/dev/uhid`. For all three applications, initialize separate PIV and OpenPGP
+stores using `piv-ccid init` and `openpgp-card init`, then run:
 
 ```sh
-cargo +1.98.1 build --release --locked --target x86_64-unknown-linux-gnu --bin uhid-fido
+openpgp-card serve-vpcd-composite-uhid \
+  PRIVATE_OPENPGP_DIR PRIVATE_PIV_DIR PRIVATE_FIDO_DIR 127.0.0.1:35963 /dev/uhid
 ```
 
-Output: `target/x86_64-unknown-linux-gnu/release/uhid-fido`, or the corresponding
-`CARGO_TARGET_DIR` path. Run `uhid-fido STORAGE_DIRECTORY [UHID_PATH]`;
-the default device is `/dev/uhid`.
-Access to `/dev/uhid` is required. See local LICENSE and NOTICE files.
+Run a trusted vpcd peer on loopback and grant the process access to
+`/dev/uhid`. The terminal accepts `confirm ID` and `cancel ID`. Protect the
+directories with owner-only permissions and reopen the same stores after restart.
+The Linux host controls key storage and presence. Use test credentials.

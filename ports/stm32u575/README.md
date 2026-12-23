@@ -42,3 +42,10 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+The 3AP USB TrustZone pair uses `composite-management-owner-candidate`
+on the Secure image with the selected cryptographic providers, and
+`composite-management-frontend-candidate` on the Non-secure image.
+The Secure build needs the fixed Mbed TLS 3.6.7 source.

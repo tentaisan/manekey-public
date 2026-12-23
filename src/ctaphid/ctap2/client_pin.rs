@@ -1,10 +1,19 @@
+
+
+
+
+
+
+
+
 use crate::ctaphid::{
     cbor::{self, Writer},
     crypto,
     entropy::EntropySource,
     pin_uv_auth::{
         DEFAULT_PIN_UV_AUTH_TOKEN_PERMISSIONS, PERMISSION_CREDENTIAL_MANAGEMENT,
-        PERMISSION_GET_ASSERTION, PERMISSION_MAKE_CREDENTIAL, PinUvAuthProvider, PinVerification,
+        PERMISSION_GET_ASSERTION, PERMISSION_MAKE_CREDENTIAL,
+        PERMISSION_PERSISTENT_CREDENTIAL_MANAGEMENT_READ_ONLY, PinUvAuthProvider, PinVerification,
         with_client_pin_crypto,
     },
 };
@@ -26,8 +35,11 @@ const CHANGE_PIN: u64 = 0x04;
 const GET_PIN_TOKEN: u64 = 0x05;
 const GET_PIN_UV_AUTH_TOKEN_USING_PIN_WITH_PERMISSIONS: u64 = 0x09;
 
-const SUPPORTED_TOKEN_PERMISSIONS: u8 =
-    PERMISSION_MAKE_CREDENTIAL | PERMISSION_GET_ASSERTION | PERMISSION_CREDENTIAL_MANAGEMENT;
+
+const SUPPORTED_TOKEN_PERMISSIONS: u8 = PERMISSION_MAKE_CREDENTIAL
+    | PERMISSION_GET_ASSERTION
+    | PERMISSION_CREDENTIAL_MANAGEMENT
+    | crate::ctaphid::pin_uv_auth::PERMISSION_AUTHENTICATOR_CONFIGURATION;
 
 fn encrypted_len(protocol: u64, plaintext_len: usize) -> usize {
     plaintext_len + if protocol == 2 { 16 } else { 0 }
@@ -170,6 +182,15 @@ struct ClientPinRequest<'a> {
     rp_id: Option<&'a [u8]>,
 }
 
+
+
+
+
+
+
+
+
+
 fn read_request(data: &[u8]) -> Result<ClientPinRequest<'_>, u8> {
     let mut r = cbor::Reader::new(data);
     let map_len = read_typed_map_len(&mut r).map_err(request::error_status)?;
@@ -270,6 +291,7 @@ pub(super) fn read_platform_key_agreement(
     })
 }
 
+
 #[cfg(feature = "hmac-secret")]
 /// Secret session state; drop clears owned fields, not all temporary or backend copies.
 pub(super) struct HmacSecretState {
@@ -293,6 +315,7 @@ impl Drop for HmacSecretState {
         self.clear();
     }
 }
+
 
 #[cfg(feature = "hmac-secret")]
 /// Consumes current key-agreement state; failure does not restore it.
@@ -352,6 +375,7 @@ pub(super) fn establish_hmac_secret<A: PinUvAuthProvider>(
     })
 }
 
+
 #[cfg(feature = "hmac-secret")]
 /// Callers discard output after failure; cleanup does not guarantee erasure of backend copies.
 pub(super) fn evaluate_hmac_secret<'a, A: PinUvAuthProvider, E: EntropySource>(
@@ -361,22 +385,57 @@ pub(super) fn evaluate_hmac_secret<'a, A: PinUvAuthProvider, E: EntropySource>(
     entropy: &mut E,
     output: &'a mut [u8; 80],
 ) -> Option<&'a [u8]> {
+    evaluate_hmac_secret_using(provider, state, entropy, output, |provider, salt| {
+        state.shared_secret.hmac(provider, cred_random, &[salt])
+    })
+}
+
+#[cfg(feature = "hmac-secret")]
+pub(super) fn evaluate_hmac_secret_for_key<
+    'a,
+    A: PinUvAuthProvider,
+    E: EntropySource,
+    K: crate::ctaphid::key_store::PrivateKeyStore,
+>(
+    provider: &mut A,
+    state: &HmacSecretState,
+    keys: &mut K,
+    algorithm: crate::ctaphid::credential::CredentialAlgorithm,
+    material: &[u8; 32],
+    verified: bool,
+    entropy: &mut E,
+    output: &'a mut [u8; 80],
+) -> Option<&'a [u8]> {
+    if algorithm == crate::ctaphid::credential::CredentialAlgorithm::Es256 {
+        let mut secret = keys.hmac_secret_cred_random(material, verified)?;
+        let result = evaluate_hmac_secret(provider, state, &secret, entropy, output);
+        secret.zeroize();
+        result
+    } else {
+        evaluate_hmac_secret_using(provider, state, entropy, output, |_, salt| {
+            keys.evaluate_credential_prf(algorithm, material, verified, salt)
+        })
+    }
+}
+
+#[cfg(feature = "hmac-secret")]
+fn evaluate_hmac_secret_using<'a, A: PinUvAuthProvider, E: EntropySource>(
+    provider: &mut A,
+    state: &HmacSecretState,
+    entropy: &mut E,
+    output: &'a mut [u8; 80],
+    mut evaluate: impl FnMut(&mut A, &[u8; 32]) -> Option<[u8; 32]>,
+) -> Option<&'a [u8]> {
     let salts_len = state.salts_len as usize;
     if !matches!(salts_len, 32 | 64) {
         return None;
     }
     let mut plaintext = [0u8; 64];
-    let mut first = state
-        .shared_secret
-        .hmac(provider, cred_random, &[&state.salts[..32]])?;
+    let mut first = evaluate(provider, state.salts[..32].try_into().ok()?)?;
     plaintext[..32].copy_from_slice(&first);
     first.zeroize();
     if salts_len == 64 {
-        let Some(mut second) =
-            state
-                .shared_secret
-                .hmac(provider, cred_random, &[&state.salts[32..64]])
-        else {
+        let Some(mut second) = evaluate(provider, state.salts[32..64].try_into().ok()?) else {
             plaintext.zeroize();
             return None;
         };
@@ -405,6 +464,18 @@ fn read_coordinate(r: &mut cbor::Reader<'_>) -> Result<[u8; 32], u8> {
         .map_err(|_| status::INVALID_PARAMETER)
 }
 
+
+
+
+
+#[cfg_attr(
+    any(
+        feature = "ctaphid-small-message-buffers",
+        feature = "ctap-outlined-handlers",
+        feature = "experimental-ml-dsa-mldsa-native"
+    ),
+    inline(never)
+)]
 /// Requires configured response capacity; undersized buffers may panic after state changes.
 /// Providers own persistence, retry/token state and crypto exclusion; transient secrets are not erased on every path.
 pub(super) fn client_pin<'a, A: PinUvAuthProvider, E: EntropySource>(
@@ -454,18 +525,48 @@ pub(super) fn client_pin<'a, A: PinUvAuthProvider, E: EntropySource>(
                 buf[0] = status::MISSING_PARAMETER;
                 return &buf[..1];
             };
-            if permissions == 0 || permissions > u8::MAX as u64 {
+            if permissions == 0 {
                 buf[0] = status::INVALID_PARAMETER;
                 return &buf[..1];
             }
 
-            let permissions = (permissions as u8) & SUPPORTED_TOKEN_PERMISSIONS;
-            if permissions == 0 {
+            let supported = if pin_uv_auth.supports_pin_policy() {
+                SUPPORTED_TOKEN_PERMISSIONS
+            } else {
+                SUPPORTED_TOKEN_PERMISSIONS
+                    & !crate::ctaphid::pin_uv_auth::PERMISSION_AUTHENTICATOR_CONFIGURATION
+            };
+            let defined_permissions = permissions & 0x7f;
+            if defined_permissions
+                & u64::from(PERMISSION_PERSISTENT_CREDENTIAL_MANAGEMENT_READ_ONLY)
+                != 0
+            {
+                if !cfg!(feature = "persistent-puat-experimental")
+                    || !pin_uv_auth.supports_persistent_pin_uv_auth_token()
+                    || defined_permissions
+                        != u64::from(PERMISSION_PERSISTENT_CREDENTIAL_MANAGEMENT_READ_ONLY)
+                {
+                    buf[0] = status::UNAUTHORIZED_PERMISSION;
+                    return &buf[..1];
+                }
+            } else if defined_permissions as u8 & !supported != 0 {
                 buf[0] = status::UNAUTHORIZED_PERMISSION;
                 return &buf[..1];
             }
+            let permissions = defined_permissions as u8;
+            if permissions & (PERMISSION_MAKE_CREDENTIAL | PERMISSION_GET_ASSERTION) != 0
+                && rp_id.is_none()
+            {
+                buf[0] = status::MISSING_PARAMETER;
+                return &buf[..1];
+            }
 
-            let rp_id_hash = rp_id.map(super::request::rp_id_hash);
+            let rp_id_hash = if permissions == PERMISSION_PERSISTENT_CREDENTIAL_MANAGEMENT_READ_ONLY
+            {
+                None
+            } else {
+                rp_id.map(super::request::rp_id_hash)
+            };
             get_pin_token(request, pin_uv_auth, entropy, permissions, rp_id_hash, buf)
         }
         _ => {
@@ -474,6 +575,10 @@ pub(super) fn client_pin<'a, A: PinUvAuthProvider, E: EntropySource>(
         }
     }
 }
+
+
+
+
 
 fn change_pin<'a, A: PinUvAuthProvider>(
     request: ClientPinRequest<'_>,
@@ -572,7 +677,10 @@ fn change_pin<'a, A: PinUvAuthProvider>(
             return &buf[..1];
         }
     };
-    if pin_uv_auth.store_pin_hash(new_pin_hash).is_err() {
+    if pin_uv_auth
+        .store_pin_hash_with_length(new_pin_hash.0, new_pin_hash.1)
+        .is_err()
+    {
         buf[0] = status::OTHER;
         return &buf[..1];
     }
@@ -580,6 +688,11 @@ fn change_pin<'a, A: PinUvAuthProvider>(
     buf[0] = status::OK;
     &buf[..1]
 }
+
+
+
+
+
 
 fn set_pin<'a, A: PinUvAuthProvider>(
     request: ClientPinRequest<'_>,
@@ -649,7 +762,10 @@ fn set_pin<'a, A: PinUvAuthProvider>(
             return &buf[..1];
         }
     };
-    if pin_uv_auth.store_pin_hash(pin_hash).is_err() {
+    if pin_uv_auth
+        .store_pin_hash_with_length(pin_hash.0, pin_hash.1)
+        .is_err()
+    {
         buf[0] = status::OTHER;
         return &buf[..1];
     }
@@ -668,11 +784,11 @@ fn decrypt_new_pin_hash<A: PinUvAuthProvider>(
     pin_uv_auth: &mut A,
     shared_secret: &SharedSecret,
     new_pin_enc: &[u8],
-) -> Result<[u8; 16], NewPinError> {
+) -> Result<([u8; 16], u8), NewPinError> {
     if !matches!(new_pin_enc.len(), 64 | 80) {
         return Err(NewPinError::Decrypt);
     }
-    let mut encrypted_pin = [0u8; 80];
+    let mut encrypted_pin = zeroize::Zeroizing::new([0u8; 80]);
     encrypted_pin[..new_pin_enc.len()].copy_from_slice(new_pin_enc);
     let padded_pin = shared_secret
         .decrypt(pin_uv_auth, &mut encrypted_pin[..new_pin_enc.len()])
@@ -682,11 +798,19 @@ fn decrypt_new_pin_hash<A: PinUvAuthProvider>(
         .rposition(|byte| *byte != 0)
         .map_or(0, |index| index + 1);
     let pin = &padded_pin[..pin_len];
-    if pin.len() > 63 || core::str::from_utf8(pin).map_or(true, |value| value.chars().count() < 4) {
+    let text = core::str::from_utf8(pin).map_err(|_| NewPinError::Policy)?;
+    if pin.len() > 63 || text.contains('\0') || pin_uv_auth.validate_pin_policy(text).is_err() {
         return Err(NewPinError::Policy);
     }
-    with_client_pin_crypto(pin_uv_auth, |backend| backend.pin_hash(pin)).ok_or(NewPinError::Backend)
+    let hash = with_client_pin_crypto(pin_uv_auth, |backend| backend.pin_hash(pin))
+        .ok_or(NewPinError::Backend)?;
+    Ok((hash, text.chars().count() as u8))
 }
+
+
+
+
+
 
 fn get_pin_token<'a, A: PinUvAuthProvider, E: EntropySource>(
     request: ClientPinRequest<'_>,
@@ -764,10 +888,41 @@ fn get_pin_token<'a, A: PinUvAuthProvider, E: EntropySource>(
         }
     }
 
-    let Some(token) = crypto::generate_random_bytes::<_, 32>(entropy) else {
+    match pin_uv_auth.policy_state() {
+        Ok(policy) if policy.force_change => {
+            buf[0] = status::PIN_POLICY_VIOLATION;
+            return &buf[..1];
+        }
+        Err(_) => {
+            buf[0] = status::OTHER;
+            return &buf[..1];
+        }
+        _ => {}
+    }
+    let protocol = request.protocol.unwrap() as u8;
+    let persistent = permissions == PERMISSION_PERSISTENT_CREDENTIAL_MANAGEMENT_READ_ONLY;
+    let existing = if persistent {
+        if !cfg!(feature = "persistent-puat-experimental")
+            || !pin_uv_auth.supports_persistent_pin_uv_auth_token()
+        {
+            buf[0] = status::UNAUTHORIZED_PERMISSION;
+            return &buf[..1];
+        }
+        match pin_uv_auth.load_persistent_token(protocol) {
+            Ok(token) => token,
+            Err(_) => {
+                buf[0] = status::OTHER;
+                return &buf[..1];
+            }
+        }
+    } else {
+        None
+    };
+    let Some(token) = existing.or_else(|| crypto::generate_random_bytes::<_, 32>(entropy)) else {
         buf[0] = status::OTHER;
         return &buf[..1];
     };
+    let token = zeroize::Zeroizing::new(token);
     let mut token_buffer = [0u8; 48];
     let Some(token_enc) =
         shared_secret.encrypt_token(pin_uv_auth, &token, entropy, &mut token_buffer)
@@ -776,15 +931,20 @@ fn get_pin_token<'a, A: PinUvAuthProvider, E: EntropySource>(
         return &buf[..1];
     };
 
-    if pin_uv_auth
-        .store_pin_uv_auth_token_for_protocol(
-            request.protocol.unwrap() as u8,
-            token,
-            permissions,
-            rp_id_hash,
-        )
-        .is_err()
-    {
+    if buf.len() < 5 + token_enc.len() {
+        buf[0] = status::OTHER;
+        return &buf[..1];
+    }
+    let stored = if persistent {
+        if existing.is_none() {
+            pin_uv_auth.store_persistent_token(protocol, &token)
+        } else {
+            Ok(())
+        }
+    } else {
+        pin_uv_auth.store_pin_uv_auth_token_for_protocol(protocol, *token, permissions, rp_id_hash)
+    };
+    if stored.is_err() {
         buf[0] = status::OTHER;
         return &buf[..1];
     }
@@ -804,6 +964,11 @@ fn write_retries<'a, A: PinUvAuthProvider>(pin_uv_auth: &mut A, buf: &'a mut [u8
     writer.write_uint(pin_uv_auth.pin_retries() as u64).unwrap();
     writer.finish()
 }
+
+
+
+
+
 
 fn write_key_agreement<'a, A: PinUvAuthProvider, E: EntropySource>(
     pin_uv_auth: &mut A,

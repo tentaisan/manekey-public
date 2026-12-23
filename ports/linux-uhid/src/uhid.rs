@@ -70,10 +70,61 @@ pub fn output_report(event: &[u8]) -> Option<[u8; CTAPHID_REPORT_SIZE]> {
     Some(report)
 }
 
+#[allow(dead_code)]
 /// Retries complete events for up to one second each; short writes fail.
 /// Kernel acceptance does not acknowledge peer delivery.
 pub fn write_response(uhid: &mut File, response: Response<'_>) -> io::Result<()> {
     for_each_response_report(response, |packet| write_input_report(uhid, packet))
+}
+
+
+#[allow(dead_code)]
+pub struct ResponseQueue {
+    reports: manekey::ctaphid::framing::ReportQueue<129>,
+    next_report: Instant,
+}
+#[allow(dead_code)]
+impl ResponseQueue {
+    pub fn new() -> Self {
+        Self {
+            reports: manekey::ctaphid::framing::ReportQueue::new(),
+            next_report: Instant::now(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.reports.is_empty()
+    }
+    pub fn clear(&mut self) {
+        self.reports.clear();
+    }
+    pub fn enqueue(&mut self, response: Response<'_>) -> io::Result<()> {
+        if !self.is_empty() {
+            return Err(io::Error::other("response delivery still active"));
+        }
+        if !self.reports.queue_response(Some(response)) {
+            return Err(io::Error::other("response report limit"));
+        }
+        self.next_report = Instant::now();
+        Ok(())
+    }
+    pub fn poll(&mut self, uhid: &mut File) -> io::Result<()> {
+        if Instant::now() < self.next_report {
+            return Ok(());
+        }
+        if let Some(report) = self.reports.current() {
+            write_input_report(uhid, report)?;
+            self.reports.advance();
+
+
+            self.next_report = Instant::now() + Duration::from_millis(4);
+        }
+        Ok(())
+    }
+}
+impl Drop for ResponseQueue {
+    fn drop(&mut self) {
+        self.clear();
+    }
 }
 
 fn write_input_report(uhid: &mut File, report: &[u8; CTAPHID_REPORT_SIZE]) -> io::Result<()> {

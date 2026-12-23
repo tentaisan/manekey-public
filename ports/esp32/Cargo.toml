@@ -22,13 +22,30 @@ experimental-ml-dsa-fips204 = ["manekey/trusted-boundary-ml-dsa-fips204-experime
 experimental-ml-dsa-fips204-scratch = ["manekey/experimental-ml-dsa-fips204-scratch", "manekey/experimental-large-message-buffers", "dep:manekey-fips204-scratch"]
 experimental-ml-dsa-mldsa-native = ["manekey/trusted-boundary-ml-dsa-mldsa-native-experimental"]
 board-devkit-v1 = []
+board-wroom-32e = []
 ble = ["dep:embassy-executor", "dep:embassy-futures", "dep:embassy-sync", "dep:embassy-time", "dep:esp-alloc", "dep:esp-radio", "dep:esp-rtos", "dep:heapless", "dep:log", "dep:static_cell", "dep:trouble-host"]
 ble-security = ["ble", "trouble-host/log", "trouble-host/security"]
 ble-bonded-only = ["ble-security"]
+experimental-ble-pairing-setup = ["ble-security"]
 client-pin-flash = ["ble-security", "client-pin-volatile"]
 ble-dual-task = ["client-pin-flash"]
 ble-dual-core = ["client-pin-flash", "multicore-flash"]
 multicore-flash = []
+wroom-cooperative-flash = ["board-wroom-32e", "ble-dual-core", "ap-three-app-base", "esp-storage/wroom-cooperative-flash"]
+ap-object-media = ["ble-security", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-piv-media = ["ap-object-media", "manekey-platform-support/piv-media", "manekey-platform-support/object-snapshot-heap"]
+ap-openpgp-ecc-media = ["ap-object-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap"]
+ap-ecc-composite = ["ap-piv-media", "ap-openpgp-ecc-media", "manekey-platform-support/composite-media", "manekey/object-mailbox"]
+ap-uart-ccid = ["ap-ecc-composite", "managed-internal-uart"]
+ap-three-app-base = ["ap-uart-ccid", "ap-rsa-hw-base", "manekey-platform-support/object-snapshot-compact-experimental"]
+ap-three-app-setup = ["ap-ecc-composite", "dep:zeroize", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-batch-maintenance"]
+esp32-uart2-3ap-setup = ["ap-three-app-setup"]
+wroom-3ap-setup = ["esp32-uart2-3ap-setup", "board-wroom-32e"]
+nodemcu-3ap-setup = ["esp32-uart2-3ap-setup"]
+ap-shared-hw-aes-base = ["ap-ecc-composite", "manekey/piv-external-admin-aes"]
+ap-rsa-mbedtls-base = ["ap-shared-hw-aes-base", "dep:manekey-mbedtls-rsa"]
+ap-rsa-hw-base = ["ap-rsa-mbedtls-base", "manekey-mbedtls-rsa/experimental-external-modexp", "dep:zeroize", "esp32-rsa-v1"]
+esp32-rsa-v1 = []
 
 [dependencies]
 embedded-storage = "0.3"
@@ -125,6 +142,22 @@ optional = true
 path = "../.."
 default-features = false
 
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+default-features = false
+features = ["size-optimized"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
 [dependencies.trusted-boundary]
 path = "../../crates/trusted-boundary"
 
@@ -137,31 +170,11 @@ version = "0.7"
 optional = true
 features = ["default-packet-pool-mtu-255", "derive"]
 
-[profile.dev]
-codegen-units = 1
-debug = 2
-debug-assertions = true
-incremental = false
-opt-level = 2
-overflow-checks = true
-panic = "abort"
+[patch."https://github.com/esp-rs/esp-hal".esp-storage]
+path = "vendor/esp-storage"
 
-[profile.dev.package.esp-radio]
-opt-level = 3
-
-[profile.release]
-codegen-units = 1
-debug = 2
-debug-assertions = false
-incremental = false
-lto = "fat"
-opt-level = 3
-overflow-checks = false
-panic = "abort"
-
-[lints.rust.unexpected_cfgs]
-level = "warn"
-check-cfg = ["cfg(feature, values(\"board-ui\", \"usb-ble-multi\", \"log-uart\", \"flash-managed-keys\"))"]
+[patch."https://github.com/esp-rs/esp-hal".xtensa-lx-rt]
+path = "../../vendor/xtensa-lx-rt"
 
 [patch.crates-io.embassy-embedded-hal]
 git = "https://github.com/embassy-rs/embassy"
@@ -199,10 +212,41 @@ branch = "main"
 git = "https://github.com/embassy-rs/embassy"
 branch = "main"
 
+[profile.dev]
+codegen-units = 1
+debug = 2
+debug-assertions = true
+incremental = false
+opt-level = 2
+overflow-checks = true
+panic = "abort"
+
+[profile.dev.package.esp-radio]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+debug = 2
+debug-assertions = false
+incremental = false
+lto = "fat"
+opt-level = 3
+overflow-checks = false
+panic = "abort"
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(feature, values(\"board-ui\", \"usb-ble-multi\", \"log-uart\", \"flash-managed-keys\"))"]
+
 [[bin]]
 name = "esp32_ble_internal_uart_fido"
 path = "src/bin/products/esp32_ble_internal_uart_fido.rs"
 required-features = ["internal-uart"]
+
+[[bin]]
+name = "wroom_3ap_setup"
+path = "src/bin/products/wroom_3ap_setup.rs"
+required-features = ["esp32-uart2-3ap-setup"]
 
 [[bin]]
 name = "esp32_ble_fido"

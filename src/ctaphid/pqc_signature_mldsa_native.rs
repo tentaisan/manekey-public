@@ -1,15 +1,18 @@
+
+
+
+
+
+
 use manekey_mldsa_native::{
-    NativeKeypair, PUBLIC_KEY_LEN, RANDOMNESS_LEN, SEED_LEN, SIGNATURE_LEN,
+    NativeSigningKey, PUBLIC_KEY_LEN, RANDOMNESS_LEN, SEED_LEN, SIGNATURE_LEN,
 };
 
 use crate::ctaphid::{
     credential::CredentialAlgorithm,
     credential_signature::{CredentialSignatureBackend, CredentialSignatureError},
     entropy::EntropySource,
-    pqc_signature::{
-        ML_DSA_44_PUBLIC_KEY_LEN, ML_DSA_44_SIGNATURE_LEN, ML_DSA_SEED_LEN,
-        write_ml_dsa_44_cose_public_key,
-    },
+    pqc_signature::{ML_DSA_44_PUBLIC_KEY_LEN, ML_DSA_44_SIGNATURE_LEN, ML_DSA_SEED_LEN},
 };
 
 const ML_DSA_MESSAGE_BUFFER_LEN: usize = 1_536 + 32;
@@ -19,7 +22,12 @@ const _: () = assert!(SEED_LEN == ML_DSA_SEED_LEN);
 const _: () = assert!(PUBLIC_KEY_LEN == ML_DSA_44_PUBLIC_KEY_LEN);
 const _: () = assert!(SIGNATURE_LEN == ML_DSA_44_SIGNATURE_LEN);
 
+
+
+
+
 #[derive(Clone, Copy, Debug, Default)]
+
 
 /// Experimental native adapter with deterministic signing randomness.
 /// Reduced RAM configuration does not establish target stack fit or cryptographic validation.
@@ -46,6 +54,20 @@ impl MldsaNativeMlDsa44 {
             len = end;
         }
         Ok(&output[..len])
+    }
+
+
+    #[inline(never)]
+    fn sign_regenerated(
+        keypair: &NativeSigningKey,
+        message: &[&[u8]],
+        output: &mut [u8; SIGNATURE_LEN],
+    ) -> Result<(), CredentialSignatureError> {
+        let mut message_buffer = [0u8; ML_DSA_MESSAGE_BUFFER_LEN];
+        let message = Self::concatenate_message(message, &mut message_buffer)?;
+        keypair
+            .sign_into(message, &DETERMINISTIC_SIGNING_SEED, output)
+            .map_err(|_| CredentialSignatureError::BackendFailure)
     }
 }
 
@@ -77,11 +99,13 @@ impl CredentialSignatureBackend for MldsaNativeMlDsa44 {
         if output.len() < ML_DSA_44_PUBLIC_KEY_LEN {
             return Err(CredentialSignatureError::BufferTooSmall);
         }
-        let mut keypair = NativeKeypair::empty();
+        let mut keypair = NativeSigningKey::empty();
+        let public: &mut [u8; PUBLIC_KEY_LEN] = (&mut output[..PUBLIC_KEY_LEN])
+            .try_into()
+            .map_err(|_| CredentialSignatureError::BufferTooSmall)?;
         keypair
-            .regenerate(Self::seed(key_material)?)
+            .regenerate(Self::seed(key_material)?, public)
             .map_err(|_| CredentialSignatureError::BackendFailure)?;
-        output[..ML_DSA_44_PUBLIC_KEY_LEN].copy_from_slice(keypair.public_key());
         Ok(&output[..ML_DSA_44_PUBLIC_KEY_LEN])
     }
 
@@ -90,9 +114,9 @@ impl CredentialSignatureBackend for MldsaNativeMlDsa44 {
         key_material: &[u8],
         output: &'a mut [u8],
     ) -> Result<&'a [u8], CredentialSignatureError> {
-        let mut public_key = [0u8; ML_DSA_44_PUBLIC_KEY_LEN];
-        let public_key = self.public_key(key_material, &mut public_key)?;
-        write_ml_dsa_44_cose_public_key(output, public_key)
+        crate::ctaphid::pqc_signature::write_ml_dsa_44_cose_public_key_generated(output, |out| {
+            self.public_key(key_material, out).map(|key| key.len())
+        })
     }
 
     fn sign<'a>(
@@ -104,18 +128,18 @@ impl CredentialSignatureBackend for MldsaNativeMlDsa44 {
         if output.len() < ML_DSA_44_SIGNATURE_LEN {
             return Err(CredentialSignatureError::BufferTooSmall);
         }
-        let mut message_buffer = [0u8; ML_DSA_MESSAGE_BUFFER_LEN];
-        let message = Self::concatenate_message(message, &mut message_buffer)?;
-        let mut keypair = NativeKeypair::empty();
+        let mut keypair = NativeSigningKey::empty();
+
+        let public: &mut [u8; PUBLIC_KEY_LEN] = (&mut output[..PUBLIC_KEY_LEN])
+            .try_into()
+            .map_err(|_| CredentialSignatureError::BufferTooSmall)?;
         keypair
-            .regenerate(Self::seed(key_material)?)
+            .regenerate(Self::seed(key_material)?, public)
             .map_err(|_| CredentialSignatureError::BackendFailure)?;
         let signature: &mut [u8; SIGNATURE_LEN] = (&mut output[..SIGNATURE_LEN])
             .try_into()
             .map_err(|_| CredentialSignatureError::BufferTooSmall)?;
-        keypair
-            .sign_into(message, &DETERMINISTIC_SIGNING_SEED, signature)
-            .map_err(|_| CredentialSignatureError::BackendFailure)?;
+        Self::sign_regenerated(&keypair, message, signature)?;
         Ok(&output[..ML_DSA_44_SIGNATURE_LEN])
     }
 

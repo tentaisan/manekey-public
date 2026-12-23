@@ -1,0 +1,69 @@
+--- a/library/bignum.c
++++ b/library/bignum.c
+@@ -2173,7 +2173,7 @@
+  */
+ static int mpi_miller_rabin(const mbedtls_mpi *X, size_t rounds,
+                             int (*f_rng)(void *, unsigned char *, size_t),
+-                            void *p_rng)
++                            void *p_rng, int (*progress)(void *), void *progress_ctx)
+ {
+     int ret, count;
+     size_t i, j, k, s;
+@@ -2217,7 +2217,8 @@
+         /*
+          * A = A^R mod |X|
+          */
+-        MBEDTLS_MPI_CHK(mbedtls_mpi_exp_mod(&A, &A, &R, X, &RR));
++        MBEDTLS_MPI_CHK(mbedtls_mpi_exp_mod_progress(&A, &A, &R, X, &RR,
++                                                      progress, progress_ctx));
+ 
+         if (mbedtls_mpi_cmp_mpi(&A, &W) == 0 ||
+             mbedtls_mpi_cmp_int(&A,  1) == 0) {
+@@ -2260,9 +2261,9 @@
+ /*
+  * Pseudo-primality test: small factors, then Miller-Rabin
+  */
+-int mbedtls_mpi_is_prime_ext(const mbedtls_mpi *X, int rounds,
+-                             int (*f_rng)(void *, unsigned char *, size_t),
+-                             void *p_rng)
++static int mpi_is_prime_ext_progress(const mbedtls_mpi *X, int rounds,
++                                     int (*f_rng)(void *, unsigned char *, size_t),
++                                     void *p_rng, int (*progress)(void *), void *progress_ctx)
+ {
+     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+     mbedtls_mpi XX;
+@@ -2288,7 +2289,21 @@
+         return ret;
+     }
+ 
+-    return mpi_miller_rabin(&XX, rounds, f_rng, p_rng);
++    return mpi_miller_rabin(&XX, rounds, f_rng, p_rng, progress, progress_ctx);
++}
++
++int mbedtls_mpi_is_prime_ext(const mbedtls_mpi *X, int rounds,
++                             int (*f_rng)(void *, unsigned char *, size_t),
++                             void *p_rng)
++{
++    return mpi_is_prime_ext_progress(X, rounds, f_rng, p_rng, NULL, NULL);
++}
++
++int mbedtls_mpi_is_prime_ext_progress(const mbedtls_mpi *X, int rounds,
++                                      int (*f_rng)(void *, unsigned char *, size_t),
++                                      void *p_rng, int (*progress)(void *), void *progress_ctx)
++{
++    return mpi_is_prime_ext_progress(X, rounds, f_rng, p_rng, progress, progress_ctx);
+ }
+ 
+ /*
+@@ -2387,9 +2402,9 @@
+                  */
+                 if ((ret = mpi_check_small_factors(X)) == 0 &&
+                     (ret = mpi_check_small_factors(&Y)) == 0 &&
+-                    (ret = mpi_miller_rabin(X, rounds, f_rng, p_rng))
++                    (ret = mpi_miller_rabin(X, rounds, f_rng, p_rng, NULL, NULL))
+                     == 0 &&
+-                    (ret = mpi_miller_rabin(&Y, rounds, f_rng, p_rng))
++                    (ret = mpi_miller_rabin(&Y, rounds, f_rng, p_rng, NULL, NULL))
+                     == 0) {
+                     goto cleanup;
+                 }

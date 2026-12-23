@@ -1,3 +1,4 @@
+
 use crate::transport::boundary_link::{CopyLinkSlots, CopyPacket};
 pub type BlePacket = CopyPacket<64>;
 
@@ -27,6 +28,9 @@ impl<const RX: usize, const TX: usize> BleBoundarySlots<RX, TX> {
     }
     pub fn receive(&mut self, generation: u32) -> Option<BlePacket> {
         self.slots.receive(generation)
+    }
+    pub fn peek_received(&self, generation: u32) -> Option<&BlePacket> {
+        self.slots.peek_received(generation)
     }
     pub fn send(&mut self, generation: u32, packet: BlePacket) -> bool {
         packet.len != 0 && self.slots.send(generation, packet)

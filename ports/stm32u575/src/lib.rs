@@ -1,15 +1,29 @@
 #![no_std]
 
+#[cfg(feature = "composite-media-candidate")]
+extern crate alloc;
+
+
+
+
+
+
+
 #[cfg(all(feature = "hardware-sha256", feature = "trustzone-nonsecure-image"))]
 compile_error!("HASH belongs to Secure; do not link a hardware backend into NS");
 
 pub mod crypto;
 
+
 pub mod flash_layout;
+#[cfg(feature = "composite-media-candidate")]
+pub mod composite_flash;
 #[cfg(not(feature = "trustzone-nonsecure-image"))]
 pub mod key_store;
 #[cfg(all(feature = "flash-managed-keys", feature = "trustzone-nonsecure-image"))]
 compile_error!("managed key storage belongs to Secure, not the NS frontend");
+
+
 
 #[cfg(all(feature = "hardware-sha256", not(feature = "trustzone-secure-layout")))]
 #[path = "../../stm32-common/src/sha256.rs"]
@@ -27,6 +41,15 @@ compile_error!("Select exactly one TrustZone image layout");
 ))]
 compile_error!("The Non-Secure USB image supplies its own time driver; disable hal-time");
 
+
+
+
+
+
+
+
+
+
 #[cfg(all(
     feature = "trustzone-uart-runtime",
     not(any(
@@ -35,6 +58,8 @@ compile_error!("The Non-Secure USB image supplies its own time driver; disable h
     ))
 ))]
 compile_error!("The UART attribution runtime requires an explicit TrustZone image layout");
+
+
 
 #[cfg(feature = "internal-uart")]
 #[path = "../../stm32-common/src/internal_uart.rs"]

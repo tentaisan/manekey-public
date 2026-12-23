@@ -1,3 +1,4 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 //! Replicate `whd_chip.c` functionality
 
 use embassy_time::{Duration, Timer};
@@ -8,17 +9,27 @@ use crate::util::try_until;
 use crate::{Chip, ChipId, Core, WithContext};
 
 /// Returns `true` is the core identified by the provided coreId is up, otherwise `false`
-pub async fn check_device_core_is_up(bus: &mut impl Bus, chip: impl Chip, core: Core) -> crate::Result<()> {
+pub async fn check_device_core_is_up(
+    bus: &mut impl Bus,
+    chip: impl Chip,
+    core: Core,
+) -> crate::Result<()> {
     let base = chip.base_addr(core);
 
     let io = bus.bp_read8(base + AI_IOCTRL_OFFSET).await;
     if io & (AI_IOCTRL_BIT_FGC | AI_IOCTRL_BIT_CLOCK_EN) != AI_IOCTRL_BIT_CLOCK_EN {
-        return err!("device_core_is_up: returning false due to bad ioctrl {:02x}", io);
+        return err!(
+            "device_core_is_up: returning false due to bad ioctrl {:02x}",
+            io
+        );
     }
 
     let r = bus.bp_read8(base + AI_RESETCTRL_OFFSET).await;
     if r & (AI_RESETCTRL_BIT_RESET) != 0 {
-        return err!("device_core_is_up: returning false due to bad resetctrl {:02x}", r);
+        return err!(
+            "device_core_is_up: returning false due to bad resetctrl {:02x}",
+            r
+        );
     }
 
     Ok(())
@@ -47,7 +58,8 @@ pub async fn reset_core(
     wait_for_backplane_idle(bus, base).await?;
 
     // put core into reset state
-    bus.bp_write8(base + AI_RESETCTRL_OFFSET, AI_RESETCTRL_BIT_RESET).await;
+    bus.bp_write8(base + AI_RESETCTRL_OFFSET, AI_RESETCTRL_BIT_RESET)
+        .await;
 
     // ensure there are no pending backplane operations
     wait_for_backplane_idle(bus, base).await?;
@@ -93,12 +105,20 @@ pub async fn reset_core(
 
     match reset_state {
         0 => Ok(()),
-        _ => err!("reset_core: failed to take core out of reset {:02x}", reset_state),
+        _ => err!(
+            "reset_core: failed to take core out of reset {:02x}",
+            reset_state
+        ),
     }
 }
 
 /// Disables the core identified by the provided coreId
-pub async fn disable_device_core(bus: &mut impl Bus, chip: impl Chip, core: Core, halt: bool) -> crate::Result<()> {
+pub async fn disable_device_core(
+    bus: &mut impl Bus,
+    chip: impl Chip,
+    core: Core,
+    halt: bool,
+) -> crate::Result<()> {
     let base = chip.base_addr(core);
 
     // read the reset control
@@ -111,15 +131,19 @@ pub async fn disable_device_core(bus: &mut impl Bus, chip: impl Chip, core: Core
     }
 
     // Write 0 to the IO control and read it back
-    bus.bp_write8(base + AI_IOCTRL_OFFSET, if halt { AI_IOCTRL_BIT_CPUHALT } else { 0 })
-        .await;
+    bus.bp_write8(
+        base + AI_IOCTRL_OFFSET,
+        if halt { AI_IOCTRL_BIT_CPUHALT } else { 0 },
+    )
+    .await;
 
     let _ = bus.bp_read8(base + AI_IOCTRL_OFFSET);
 
     Timer::after_millis(1).await;
 
     // put core into reset state
-    bus.bp_write8(base + AI_RESETCTRL_OFFSET, AI_RESETCTRL_BIT_RESET).await;
+    bus.bp_write8(base + AI_RESETCTRL_OFFSET, AI_RESETCTRL_BIT_RESET)
+        .await;
 
     Timer::after_millis(1).await;
 
@@ -127,7 +151,12 @@ pub async fn disable_device_core(bus: &mut impl Bus, chip: impl Chip, core: Core
 }
 
 /// Resets the core identified by the provided coreId
-pub async fn reset_device_core(bus: &mut impl Bus, chip: impl Chip, core: Core, halt: bool) -> crate::Result<()> {
+pub async fn reset_device_core(
+    bus: &mut impl Bus,
+    chip: impl Chip,
+    core: Core,
+    halt: bool,
+) -> crate::Result<()> {
     let base = chip.base_addr(core);
 
     disable_device_core(bus, chip, core, halt).await?;

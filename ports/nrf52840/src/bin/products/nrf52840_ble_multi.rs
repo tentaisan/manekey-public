@@ -6,9 +6,16 @@ use manekey::ctaphid::{
     channel::{CONT_PAYLOAD_SIZE, INIT_PAYLOAD_SIZE, MAX_MESSAGE_SIZE},
     descriptor::{CtaphidUsbDeviceInfo, POLL_MS, REPORT_SIZE},
     framing::ReportQueue,
+    trusted::TrustedBackend,
 };
+use manekey::frontend::ccid::CcidApduHandler;
 #[cfg(feature = "nrf-ccid-experimental")]
 use manekey::frontend::ccid::{CCID_RESPONSE_MAX, CcidFrontend};
+#[cfg(any(
+    all(not(feature = "nrf-3ap-task-experimental"), not(feature = "nrf-3ap-direct-trial")),
+    feature = "nrf-ble-gate-type-probe"
+))]
+use manekey::frontend::fido_apdu::FidoApduFrontend;
 use manekey::frontend::ingress::{IngressArbiter, IngressId, IngressKind};
 use manekey::transport::ble::{
     BleFidoError, BleFidoFragmentSink, BleFidoProfileHandler, BleFidoProtocol,
@@ -17,6 +24,7 @@ use manekey::transport::ble::{
 use manekey::transport::usb::ccid_bulk::CcidBulkAssembler;
 use nrf_softdevice::raw;
 use nrf_usbd::Usbd;
+
 
 #[cfg(feature = "nrf-ccid-experimental")]
 use nrf52840::usb_ccid::CcidUsbClass;
@@ -36,12 +44,54 @@ use super::{BLE_PACKET_LEN, log, log_word, nrf52840_ble_poll_tick};
 const USB_INGRESS: IngressId = IngressId::new(IngressKind::UsbHid, 0);
 const BLE_INGRESS: IngressId = IngressId::new(IngressKind::Ble, 0);
 const MAX_REPORTS: usize = 1 + (MAX_MESSAGE_SIZE - INIT_PAYLOAD_SIZE).div_ceil(CONT_PAYLOAD_SIZE);
-#[cfg(not(feature = "nrf-dual-task"))]
+#[cfg(all(not(feature = "nrf-dual-task"), not(feature = "nrf-3ap-direct-trial")))]
 pub(super) type SharedBackend = SelectedDispatcher;
-#[cfg(feature = "nrf-dual-task")]
+#[cfg(feature = "nrf-3ap-direct-trial")]
+pub(super) type SharedBackend = manekey::frontend::ingress::external_apdu::FidoGate<
+    'static,
+    &'static mut SelectedDispatcher,
+>;
+#[cfg(all(feature = "nrf-dual-task", not(feature = "nrf-3ap-task-experimental")))]
 pub(super) type SharedBackend = nrf52840::fido::NrfLocalMailboxBackend;
-/// Thread-mode-only shared arbiter; exclude IRQ access and reserve one owner per ingress.
+#[cfg(feature = "nrf-3ap-task-experimental")]
+pub(super) type SharedBackend = manekey::frontend::ingress::external_apdu::FidoGate<
+    'static,
+    nrf52840::fido::NrfLocalMailboxBackend,
+>;
+
 pub(super) type SharedArbiter = Mutex<ThreadModeRawMutex, RefCell<IngressArbiter<SharedBackend>>>;
+
+#[cfg(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-direct-trial"))]
+pub(super) static AP_RESERVED: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "nrf-3ap-task-experimental")]
+pub(super) static AP_FAULT: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "nrf-3ap-task-experimental")]
+static AP_SHARED: manekey::boundary::apdu_mailbox::Shared<512, 512> =
+    manekey::boundary::apdu_mailbox::Shared::new();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 fn usb_power_ready() -> bool {
     let mut status = 0;
@@ -55,14 +105,25 @@ fn usb_vbus_present() -> bool {
     result == 0 && status & 0x01 != 0
 }
 
-/// Single BLE ingress owner; queued fragments do not acknowledge peer delivery.
-pub(super) struct SharedBleFrontend {
+
+
+
+
+
+
+
+
+
+
+pub(super) struct SharedBleFrontend<T: TrustedBackend + 'static = SharedBackend> {
     protocol: BleFidoProtocol,
-    arbiter: &'static SharedArbiter,
+    arbiter: &'static Mutex<ThreadModeRawMutex, RefCell<IngressArbiter<T>>>,
 }
 
-impl SharedBleFrontend {
-    pub(super) const fn new(arbiter: &'static SharedArbiter) -> Self {
+impl<T: TrustedBackend + 'static> SharedBleFrontend<T> {
+    pub(super) const fn new(
+        arbiter: &'static Mutex<ThreadModeRawMutex, RefCell<IngressArbiter<T>>>,
+    ) -> Self {
         Self {
             protocol: BleFidoProtocol::new(BLE_PACKET_LEN),
             arbiter,
@@ -70,7 +131,98 @@ impl SharedBleFrontend {
     }
 }
 
-impl BleFidoProfileHandler for SharedBleFrontend {
+#[cfg(feature = "nrf-ble-gate-type-probe")]
+#[allow(dead_code)]
+fn check_shared_fido_gate(
+    arbiter: &'static Mutex<
+        ThreadModeRawMutex,
+        RefCell<
+            IngressArbiter<
+                manekey::frontend::ingress::external_apdu::FidoGate<'static, SharedBackend>,
+            >,
+        >,
+    >,
+) -> SharedBleFrontend<manekey::frontend::ingress::external_apdu::FidoGate<'static, SharedBackend>>
+{
+    SharedBleFrontend::new(arbiter)
+}
+
+#[cfg(feature = "nrf-ble-gate-type-probe")]
+#[allow(dead_code)]
+fn check_usb_shared_fido_gate(
+    usbd: USBD,
+    arbiter: &'static Mutex<
+        ThreadModeRawMutex,
+        RefCell<
+            IngressArbiter<
+                manekey::frontend::ingress::external_apdu::FidoGate<'static, SharedBackend>,
+            >,
+        >,
+    >,
+) {
+    core::mem::drop(usb_task_with_apdu(
+        usbd,
+        arbiter,
+        FidoApduFrontend::new_ccid(0),
+    ));
+}
+
+#[cfg(feature = "nrf-3ap-ble-type-probe")]
+type ProbeEntropy =
+    manekey::crypto_service::entropy::HmacDrbgEntropy<nrf52840::entropy::SoftdeviceEntropy>;
+#[cfg(feature = "nrf-3ap-ble-type-probe")]
+type ProbePiv<C> = manekey::piv::p256_backend::P256Backend<
+    manekey_platform_support::object_media::PreparedMedia<
+        nrf52840::storage::object_media::CandidateFlash,
+        4096,
+    >,
+    ProbeEntropy,
+    C,
+    3072,
+>;
+#[cfg(feature = "nrf-3ap-ble-type-probe")]
+type ProbeOpenPgp = manekey::openpgp::software::SoftwareBackend<
+    manekey_platform_support::object_media::PreparedMedia<
+        nrf52840::storage::object_media::CandidateFlash,
+        8192,
+    >,
+    ProbeEntropy,
+    manekey_mbedtls_rsa::MbedRsa<ProbeEntropy>,
+    6144,
+>;
+#[cfg(feature = "nrf-3ap-ble-type-probe")]
+type ProbeDirect<C> = manekey::boundary::direct_apdu::DirectApdu<
+    manekey_platform_support::composite::Router<
+        ProbePiv<C>,
+        ProbeOpenPgp,
+        manekey_platform_support::composite::NoObserver,
+        512,
+    >,
+    manekey_platform_support::composite::Applications<ProbePiv<C>, ProbeOpenPgp>,
+>;
+
+
+
+#[cfg(feature = "nrf-3ap-ble-type-probe")]
+#[allow(dead_code)]
+fn check_three_app_shared_gate<C: manekey::authorization::AuthorizationClock + 'static>(
+    usbd: USBD,
+    arbiter: &'static Mutex<
+        ThreadModeRawMutex,
+        RefCell<
+            IngressArbiter<
+                manekey::frontend::ingress::external_apdu::FidoGate<'static, SharedBackend>,
+            >,
+        >,
+    >,
+    direct: ProbeDirect<C>,
+) {
+    let _ble = SharedBleFrontend::new(arbiter);
+    let router = manekey::frontend::ingress::external_apdu::ccid_three_app_router::<_, 512>(direct);
+    core::mem::drop(usb_task_with_apdu(usbd, arbiter, router));
+}
+
+impl<T: TrustedBackend + 'static> BleFidoProfileHandler for SharedBleFrontend<T> {
     fn handle_control_point_write<const MAX_FRAGMENT: usize>(
         &mut self,
         fragment: &[u8],
@@ -113,10 +265,116 @@ impl BleFidoProfileHandler for SharedBleFrontend {
     }
 }
 
+#[cfg(not(any(feature = "nrf-3ap-task-experimental", feature = "nrf-3ap-direct-trial")))]
 #[embassy_executor::task]
-/// Start once with exclusive USBD, USB wake registration and active SoftDevice power/clock services.
-/// Reserve static buffers and supply authorized USB identity.
 pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
+    usb_task_with_apdu(usbd, arbiter, FidoApduFrontend::new_ccid(0)).await;
+}
+
+#[cfg(feature = "nrf-3ap-direct-trial")]
+#[embassy_executor::task]
+pub(super) async fn usb_fido_task(
+    usbd: USBD,
+    arbiter: &'static SharedArbiter,
+    sd: &'static nrf_softdevice::Softdevice,
+) {
+    let hash = nrf52840::fido::shared_card_sha256().expect("FIDO SHA self-test");
+    let apps = unsafe {
+        nrf52840::composite_existing::open_existing_with_pin_hash(
+            sd,
+            nrf52840::token_clock::NrfRtc1TokenClock,
+            hash,
+        )
+    }
+    .expect("existing AP media");
+    let router = manekey::frontend::ingress::external_apdu::ccid_three_app_router::<_, 512>(apps);
+    usb_task_with_apdu(usbd, arbiter, router).await;
+}
+
+#[cfg(feature = "nrf-3ap-task-experimental")]
+#[embassy_executor::task]
+pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
+    let frontend = manekey::boundary::apdu_mailbox::FrontendInto::new(
+        &AP_SHARED,
+        nrf52840::token_clock::apdu_monotonic_ms,
+        60_000,
+    )
+    .expect("valid APDU mailbox configuration");
+    let router =
+        manekey::frontend::ingress::external_apdu::ccid_three_app_router::<_, 512>(frontend);
+    usb_task_with_apdu(usbd, arbiter, router).await;
+}
+
+#[cfg(feature = "nrf-3ap-task-experimental")]
+#[embassy_executor::task]
+pub(super) async fn ap_task(
+    worker: &'static mut nrf52840::composite_existing::ExistingWorker,
+    arbiter: &'static SharedArbiter,
+) {
+    use core::sync::atomic::Ordering;
+    use manekey::boundary::mailbox::MailboxState;
+
+    use manekey::boundary::apdu_mailbox::pump_mailbox_when_fido_idle;
+    let mut previous = nrf52840_ble_poll_tick::current();
+    loop {
+        if AP_RESERVED.load(Ordering::Acquire) && !AP_FAULT.load(Ordering::Acquire) {
+            arbiter.lock(|cell| {
+                let arbiter = cell.borrow();
+                let mailbox_idle = match nrf52840::fido::NRF_MAILBOX.state() {
+                    Ok(MailboxState::Idle) => true,
+                    Ok(_) => false,
+                    Err(_) => {
+                        AP_FAULT.store(true, Ordering::Release);
+                        false
+                    }
+                };
+                let idle = mailbox_idle && !arbiter.is_busy();
+
+                let result = pump_mailbox_when_fido_idle(
+                    !idle,
+                    worker,
+                    &AP_SHARED,
+                    nrf52840::token_clock::apdu_monotonic_ms,
+                    &AP_FAULT,
+                );
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                if result.is_err() {
+                    AP_RESERVED.store(true, Ordering::Release);
+                    AP_FAULT.store(true, Ordering::Release);
+                }
+            });
+        }
+        previous = nrf52840_ble_poll_tick::ap_wait_after(previous).await;
+    }
+}
+
+
+
+async fn usb_task_with_apdu<T, A>(
+    usbd: USBD,
+    arbiter: &'static Mutex<ThreadModeRawMutex, RefCell<IngressArbiter<T>>>,
+    apdu: A,
+) where
+    T: TrustedBackend + 'static,
+    A: CcidApduHandler<IngressArbiter<T>>,
+{
     log("multi usb task start");
     let detected = unsafe { raw::sd_power_usbdetected_enable(1) };
     let ready = unsafe { raw::sd_power_usbpwrrdy_enable(1) };
@@ -174,6 +432,8 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
     log_word("multi usb post-init power result", result);
     log_word("multi usb post-init power status", status);
 
+
+
     let mut protocol = CtaphidProtocol::new();
     #[cfg(feature = "nrf-internal-uart")]
     let mut internal = manekey::frontend::internal::InterconnectCtap2Frontend::<
@@ -189,10 +449,22 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
     let mut egress = ReportQueue::<MAX_REPORTS>::new();
     let mut poll_divider = 0u8;
 
+
+
+
+
+
+
+
+
     #[cfg(feature = "nrf-ccid-experimental")]
-    let mut ccid_frontend = CcidFrontend::new(0);
+    let mut ccid_frontend = CcidFrontend::with_apdu(apdu);
+    #[cfg(not(feature = "nrf-ccid-experimental"))]
+    let _ = apdu;
     #[cfg(feature = "nrf-ccid-experimental")]
     let mut ccid_request = CcidBulkAssembler::<CCID_RESPONSE_MAX>::new();
+    #[cfg(feature = "nrf-ccid-experimental")]
+    let mut ccid_partial_abort = None;
     #[cfg(feature = "nrf-ccid-experimental")]
     let mut ccid_response = [0u8; CCID_RESPONSE_MAX];
     #[cfg(feature = "nrf-ccid-experimental")]
@@ -215,6 +487,9 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
                     break;
                 };
 
+
+
+
                 match internal.push_byte(&mut arbiter, byte, uart_response) {
                     Ok(Some(manekey::frontend::internal::InterconnectCtap2Outcome::Response {
                         len,
@@ -224,6 +499,12 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
                 }
             }
         });
+
+
+
+
+
+
 
         if !usb_power_ready() {
             arbiter.lock(|arbiter| {
@@ -237,6 +518,7 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
             #[cfg(feature = "nrf-ccid-experimental")]
             {
                 ccid_request.reset();
+                ccid_partial_abort = None;
                 ccid_tx_len = 0;
                 ccid_tx_sent = 0;
                 ccid_tx_zlp = false;
@@ -253,6 +535,10 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
         #[cfg(feature = "nrf-ccid-experimental")]
         {
             if ccid.take_bus_reset() {
+
+
+
+
                 arbiter.lock(|arbiter| {
                     let mut arbiter = arbiter.borrow_mut();
                     let _ = arbiter.cancel(USB_INGRESS);
@@ -261,14 +547,22 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
                 protocol = CtaphidProtocol::new();
                 egress.clear();
                 ccid_request.reset();
+                ccid_partial_abort = None;
                 ccid_tx_len = 0;
                 ccid_tx_sent = 0;
                 ccid_tx_zlp = false;
             }
             if let Some((slot, sequence)) = ccid.take_control_abort() {
-                arbiter.lock(|arbiter| {
-                    ccid_frontend.begin_abort(&mut arbiter.borrow_mut(), slot, sequence);
+                let accepted = arbiter.lock(|arbiter| {
+                    ccid_frontend.begin_abort(&mut arbiter.borrow_mut(), slot, sequence)
                 });
+                if accepted {
+                    ccid_request.discard_incomplete_for_abort(slot, sequence);
+                    ccid_partial_abort = Some((slot, sequence));
+                    ccid_tx_len = 0;
+                    ccid_tx_sent = 0;
+                    ccid_tx_zlp = false;
+                }
             }
             if ccid_tx_sent < ccid_tx_len || ccid_tx_zlp {
                 let end = (ccid_tx_sent + 64).min(ccid_tx_len);
@@ -285,6 +579,14 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
             }
             if active && ccid_tx_sent == ccid_tx_len && !ccid_tx_zlp {
                 if let Ok(size) = ccid.read_packet(&mut ccid_packet) {
+                    if let Some((slot, sequence)) = ccid_partial_abort {
+                        if CcidBulkAssembler::<CCID_RESPONSE_MAX>::is_abort_packet(
+                            &ccid_packet[..size], slot, sequence,
+                        ) {
+                            ccid_request.reset();
+                            ccid_partial_abort = None;
+                        }
+                    }
                     if let Ok(Some(request)) = ccid_request.push(&ccid_packet[..size]) {
                         ccid_tx_len = arbiter.lock(|arbiter| {
                             ccid_frontend
@@ -297,6 +599,8 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
                         });
                         ccid_tx_sent = 0;
                         ccid_request.reset();
+                    } else if let Some((slot, sequence)) = ccid_partial_abort {
+                        ccid_request.discard_incomplete_for_abort(slot, sequence);
                     }
                 }
             }
@@ -304,16 +608,33 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
         if let Some(packet) = egress.current() {
             match hid.write(packet) {
                 Ok(_) => {
+
+
+
+
                     egress.advance();
                 }
-                Err(UsbError::WouldBlock) => {}
+                Err(UsbError::WouldBlock) => {
+
+
+
+
+                }
                 Err(_) => {
+
+
+
+
                     egress.clear();
                 }
             }
         }
         if active && egress.is_empty() {
             if let Ok(REPORT_SIZE) = hid.read(&mut report) {
+
+
+
+
                 arbiter.lock(|arbiter| {
                     let mut arbiter = arbiter.borrow_mut();
                     let mut backend = arbiter.bind(USB_INGRESS);
@@ -343,5 +664,43 @@ pub(super) async fn usb_fido_task(usbd: USBD, arbiter: &'static SharedArbiter) {
                 ccid_tx_sent = 0;
             }
         }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     }
 }

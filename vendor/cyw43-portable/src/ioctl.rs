@@ -1,3 +1,4 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 use core::cell::{Cell, RefCell};
 use core::future::{Future, poll_fn};
 use core::task::{Poll, Waker};
@@ -99,8 +100,12 @@ impl IoctlState {
     }
 
     pub async fn do_ioctl(&self, kind: IoctlType, cmd: Ioctl, iface: u32, buf: &mut [u8]) -> usize {
-        self.state
-            .set(IoctlStateInner::Pending(PendingIoctl { buf, kind, cmd, iface }));
+        self.state.set(IoctlStateInner::Pending(PendingIoctl {
+            buf,
+            kind,
+            cmd,
+            iface,
+        }));
         self.wake_runner();
         self.wait_complete().await
     }

@@ -1,17 +1,24 @@
+
+
 use crate::ctaphid::trusted::TrustedBackend;
 use crate::security::{
     NONSECURE_SHARED_MEMORY, SharedMemoryRegion, TrustedCallDescriptor, TrustedCallError,
     ValidatedTrustedCall, dispatch_validated_trusted_call, trusted_call_error_status,
 };
 
+
+
+
+
 #[derive(Clone, Copy)]
-/// Port-provided NS address range; this does not configure hardware attribution.
+
 pub struct NonsecureMemoryRange {
     pub start: u32,
     pub end: u32,
 }
 
 impl NonsecureMemoryRange {
+
     pub const fn contains(self, address: u32, len: u32) -> bool {
         match address.checked_add(len) {
             Some(end) => address >= self.start && end <= self.end,
@@ -20,8 +27,11 @@ impl NonsecureMemoryRange {
     }
 }
 
-/// # Safety
-/// Call in Secure Privileged state with a stable range matching SAU/IDAU attribution.
+
+
+
+
+
 pub unsafe fn validate_nonsecure_readable(
     range: NonsecureMemoryRange,
     pointer: u32,
@@ -30,8 +40,11 @@ pub unsafe fn validate_nonsecure_readable(
     validate_nonsecure_range(range, pointer, len, false)
 }
 
-/// # Safety
-/// Call in Secure Privileged state with a stable range matching SAU/IDAU attribution.
+
+
+
+
+
 pub unsafe fn validate_nonsecure_read_write(
     range: NonsecureMemoryRange,
     pointer: u32,
@@ -66,21 +79,177 @@ fn validate_nonsecure_range(
     }
 }
 
-/// # Safety
-/// Call in Secure Privileged state with SAU enabled and the default shared layout valid.
-/// Keep memory attribution/access stable through use of the returned descriptor.
+
+
+
+
+
+
 pub unsafe fn read_trusted_call(
     descriptor_ptr: u32,
 ) -> Result<ValidatedTrustedCall, TrustedCallError> {
     unsafe { read_trusted_call_in(NONSECURE_SHARED_MEMORY, descriptor_ptr) }
 }
 
-/// # Safety
-/// Call in Secure Privileged state; shared memory must match current hardware attribution.
-/// Keep descriptor/payload access stable through use; validation does not exclude concurrent writers.
+
+
+
+
+
+
+
+
+
+
 pub unsafe fn read_trusted_call_in(
     shared_memory: SharedMemoryRegion,
     descriptor_ptr: u32,
+) -> Result<ValidatedTrustedCall, TrustedCallError> {
+    unsafe {
+        read_call_in(
+            shared_memory,
+            descriptor_ptr,
+            trusted_boundary::validate_trusted_call,
+        )
+    }
+}
+
+
+
+
+
+pub unsafe fn read_apdu_call_in(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+) -> Result<ValidatedTrustedCall, TrustedCallError> {
+    unsafe {
+        read_call_in(
+            shared_memory,
+            descriptor_ptr,
+            trusted_boundary::validate_apdu_call,
+        )
+    }
+}
+
+
+
+
+
+
+pub unsafe fn read_apdu_call_bounded_in<const REQUEST: u32, const RESPONSE: u32>(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+) -> Result<ValidatedTrustedCall, TrustedCallError> {
+    fn validate<const REQUEST: u32, const RESPONSE: u32>(
+        shared_memory: SharedMemoryRegion,
+        descriptor_ptr: u32,
+        descriptor: TrustedCallDescriptor,
+    ) -> Result<ValidatedTrustedCall, TrustedCallError> {
+        trusted_boundary::validate_apdu_call_bounded(
+            shared_memory,
+            descriptor_ptr,
+            descriptor,
+            REQUEST,
+            RESPONSE,
+        )
+    }
+    unsafe { read_call_in(shared_memory, descriptor_ptr, validate::<REQUEST, RESPONSE>) }
+}
+
+
+
+
+
+
+pub unsafe fn dispatch_apdu_call_in<H: crate::frontend::apdu::ApduHandler<C>, C>(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    handler: &mut H,
+    context: &mut C,
+) -> u32 {
+    let validated = match unsafe { read_apdu_call_in(shared_memory, descriptor_ptr) } {
+        Ok(value) => value,
+        Err(error) => return trusted_call_error_status(error),
+    };
+    unsafe { dispatch_validated_apdu_call(descriptor_ptr, validated.descriptor, handler, context) }
+}
+
+
+
+
+
+
+pub unsafe fn dispatch_validated_apdu_call<H: crate::frontend::apdu::ApduHandler<C>, C>(
+    descriptor_ptr: u32,
+    descriptor: TrustedCallDescriptor,
+    handler: &mut H,
+    context: &mut C,
+) -> u32 {
+    unsafe {
+        dispatch_validated_apdu_call_bounded::<
+            { trusted_boundary::APDU_REQUEST_MAX as usize },
+            { trusted_boundary::APDU_RESPONSE_MAX as usize },
+            _,
+            _,
+        >(descriptor_ptr, descriptor, handler, context)
+    }
+}
+
+
+
+
+
+
+pub unsafe fn dispatch_validated_apdu_call_bounded<
+    const REQUEST: usize,
+    const RESPONSE: usize,
+    H: crate::frontend::apdu::ApduHandler<C>,
+    C,
+>(
+    descriptor_ptr: u32,
+    descriptor: TrustedCallDescriptor,
+    handler: &mut H,
+    context: &mut C,
+) -> u32 {
+    let mut request = zeroize::Zeroizing::new([0u8; REQUEST]);
+    let mut response = zeroize::Zeroizing::new([0u8; RESPONSE]);
+    for (index, byte) in request[..descriptor.request_len as usize]
+        .iter_mut()
+        .enumerate()
+    {
+        *byte =
+            unsafe { core::ptr::read_volatile((descriptor.request_ptr as *const u8).add(index)) };
+    }
+    let (status, length) = super::apdu_gateway::dispatch_bounded(
+        handler,
+        context,
+        descriptor.status,
+        &request[..descriptor.request_len as usize],
+        &mut response[..descriptor.response_capacity as usize],
+        REQUEST,
+        RESPONSE,
+    );
+    for (index, byte) in response[..length].iter().enumerate() {
+        unsafe {
+            core::ptr::write_volatile((descriptor.response_ptr as *mut u8).add(index), *byte)
+        };
+    }
+    let output = descriptor_ptr as *mut TrustedCallDescriptor;
+    unsafe {
+        core::ptr::addr_of_mut!((*output).response_len).write_volatile(length as u32);
+        core::ptr::addr_of_mut!((*output).status).write_volatile(status);
+    }
+    status
+}
+
+unsafe fn read_call_in(
+    shared_memory: SharedMemoryRegion,
+    descriptor_ptr: u32,
+    validate: fn(
+        SharedMemoryRegion,
+        u32,
+        TrustedCallDescriptor,
+    ) -> Result<ValidatedTrustedCall, TrustedCallError>,
 ) -> Result<ValidatedTrustedCall, TrustedCallError> {
     let descriptor_size = core::mem::size_of::<TrustedCallDescriptor>();
     let descriptor_end = descriptor_ptr
@@ -104,10 +273,10 @@ pub unsafe fn read_trusted_call_in(
         return Err(TrustedCallError::InvalidDescriptor);
     }
 
+
     let descriptor =
         unsafe { core::ptr::read_volatile(descriptor_ptr as *const TrustedCallDescriptor) };
-    let validated =
-        trusted_boundary::validate_trusted_call(shared_memory, descriptor_ptr, descriptor)?;
+    let validated = validate(shared_memory, descriptor_ptr, descriptor)?;
 
     if descriptor.request_len != 0 {
         if !unsafe {
@@ -138,9 +307,13 @@ pub unsafe fn read_trusted_call_in(
     Ok(validated)
 }
 
-/// # Safety
-/// Call in Secure Privileged state with SAU enabled and the default shared layout valid.
-/// Exclude backend reentry and concurrent descriptor/payload mutation throughout dispatch.
+
+
+
+
+
+
+
 pub unsafe fn dispatch_trusted_call<T: TrustedBackend>(
     descriptor_ptr: u32,
     trusted: &mut T,
@@ -148,9 +321,13 @@ pub unsafe fn dispatch_trusted_call<T: TrustedBackend>(
     unsafe { dispatch_trusted_call_in(NONSECURE_SHARED_MEMORY, descriptor_ptr, trusted) }
 }
 
-/// # Safety
-/// Call in Secure Privileged state with matching stable SAU/IDAU/MPC/MPU attribution.
-/// Exclude backend reentry and concurrent descriptor/payload mutation throughout dispatch.
+
+
+
+
+
+
+
 pub unsafe fn dispatch_trusted_call_in<T: TrustedBackend>(
     shared_memory: SharedMemoryRegion,
     descriptor_ptr: u32,

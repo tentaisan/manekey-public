@@ -1,7 +1,14 @@
+
+
 use manekey::security::{NonsecureVector, Rp2350AccessPermissions, layout};
 
-/// # Safety
-/// Require the fixed Non-Secure vector region to be readable; validate the returned vector before handoff.
+
+
+
+
+
+
+
 pub unsafe fn read_nonsecure_vector() -> NonsecureVector {
     let vectors = layout::NONSECURE_FLASH_START as *const u32;
     NonsecureVector {
@@ -10,7 +17,11 @@ pub unsafe fn read_nonsecure_vector() -> NonsecureVector {
     }
 }
 
-/// Secure startup only; exclusively own SAU with matching split-image linker regions before NS entry.
+
+
+
+
+
 pub fn configure_arm_sau(sau: &mut cortex_m::peripheral::SAU) {
     use cortex_m::peripheral::sau::{SauRegion, SauRegionAttribute};
 
@@ -47,8 +58,9 @@ pub fn configure_arm_sau(sau: &mut cortex_m::peripheral::SAU) {
     cortex_m::asm::isb();
 }
 
+
 #[cfg(feature = "trustzone-handoff")]
-/// Secure startup permission for NS hard-float code; context/state isolation remains the runtime's responsibility.
+
 pub fn grant_arm_fpu_to_nonsecure() {
     const NSACR: *mut u32 = 0xe000_ed8c as *mut u32;
     const CP10_CP11: u32 = 0b11 << 10;
@@ -59,8 +71,13 @@ pub fn grant_arm_fpu_to_nonsecure() {
     cortex_m::asm::isb();
 }
 
+
+
+
+
+
 #[cfg(feature = "trustzone-handoff")]
-/// Secure startup attribution for matching split images; DMA master policy is a separate obligation.
+
 pub fn configure_rp2350_memory_access() {
     const XIP_MAIN_OFFSET: usize = 0x18;
     const SRAM0_OFFSET: usize = 0x1c;
@@ -75,13 +92,17 @@ pub fn configure_rp2350_memory_access() {
     const PLL_USB_OFFSET: usize = 0xd0;
     const TICKS_OFFSET: usize = 0xd4;
 
+
+
     unsafe {
         write_rp2350_accessctrl(
             XIP_MAIN_OFFSET,
             Rp2350AccessPermissions::SECURE_AND_NONSECURE,
         );
     }
-    for bank in 0..4 {
+
+    let secure_banks = 4;
+    for bank in 0..secure_banks {
         unsafe {
             write_rp2350_accessctrl(
                 SRAM0_OFFSET + bank * 4,
@@ -89,7 +110,7 @@ pub fn configure_rp2350_memory_access() {
             );
         }
     }
-    for bank in 4..10 {
+    for bank in secure_banks..10 {
         #[cfg(all(
             feature = "trustzone-usb-ble-secure-experimental",
             not(feature = "rp2350-cyw43-polling")
@@ -110,6 +131,7 @@ pub fn configure_rp2350_memory_access() {
         write_rp2350_accessctrl(TRNG_OFFSET, Rp2350AccessPermissions::SECURE_ONLY);
         write_rp2350_accessctrl(SHA256_OFFSET, Rp2350AccessPermissions::SECURE_ONLY);
 
+
         for offset in [
             RESETS_OFFSET,
             CLOCKS_OFFSET,
@@ -127,7 +149,154 @@ pub fn configure_rp2350_memory_access() {
     cortex_m::asm::isb();
 }
 
-/// Normal non-isolated startup only before HAL initialization; never call from the Secure split image.
+
+
+#[cfg(any(
+    any()                        ,
+    feature = "rp-composite-tz-secure",
+    any()
+))]
+pub fn configure_card_owner_access() {
+    assert!(
+        !rp_pac::ACCESSCTRL.force_core_ns().read().core1(),
+        "core1 must remain Secure"
+    );
+    fn apply(offset: usize, permissions: Rp2350AccessPermissions) {
+        unsafe {
+            write_rp2350_accessctrl(offset, permissions);
+            assert_eq!(
+                core::ptr::read_volatile((0x4006_0000 + offset) as *const u32),
+                permissions.bits(),
+                "ACCESSCTRL readback failed"
+            );
+        }
+    }
+    let worker = Rp2350AccessPermissions {
+        core1: true,
+        ..Rp2350AccessPermissions::SECURE_ONLY
+    };
+    let memory = Rp2350AccessPermissions {
+        core1: true,
+        ..Rp2350AccessPermissions::SECURE_AND_NONSECURE
+    };
+    unsafe {
+        apply(0x18, memory);
+        for bank in 0..4 {
+            apply(0x1c + bank * 4, worker);
+        }
+        for bank in 4..10 {
+            apply(0x1c + bank * 4, memory);
+        }
+        for offset in [
+            0x44, 0x4c, 0x50, 0x54, 0x64, 0x68, 0x6c, 0x70, 0x74, 0x90, 0x94, 0x98, 0xa0, 0xa4,
+            0xb4, 0xb8, 0xc0, 0xc8, 0xcc, 0xd0, 0xd4, 0xe0, 0xe4, 0xe8,
+        ] {
+            apply(offset, worker);
+        }
+        core::ptr::write_volatile(0x4006_000c as *mut u32, 0);
+        core::ptr::write_volatile(0x4006_0010 as *mut u32, 0);
+        assert_eq!(rp_pac::ACCESSCTRL.gpio_nsmask0().read(), 0);
+        assert_eq!(rp_pac::ACCESSCTRL.gpio_nsmask1().read().0, 0);
+    }
+    rp_pac::TICKS
+        .timer1_cycles()
+        .write(|w| w.0 = rp_pac::TICKS.timer0_cycles().read().0);
+    rp_pac::TICKS.timer1_ctrl().write(|w| w.set_enable(true));
+    rp_pac::RESETS.reset().modify(|w| w.set_timer1(false));
+    while !rp_pac::RESETS.reset_done().read().timer1() {}
+    apply(0x9c, Rp2350AccessPermissions::SECURE_AND_NONSECURE);
+
+    unsafe {
+        core::ptr::write_volatile(0xe000_e180 as *mut u32, 1 << 4);
+        core::ptr::write_volatile(0xe000_e280 as *mut u32, 1 << 4);
+        let itns = 0xe000_e380 as *mut u32;
+        core::ptr::write_volatile(itns, (core::ptr::read_volatile(itns) & !0xf) | (1 << 4));
+    }
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
+}
+
+
+#[cfg(feature = "rp-composite-tz-secure")]
+pub fn configure_composite_frontend_access() {
+    configure_rp2350_memory_access();
+    configure_card_owner_access();
+    let permissions = Rp2350AccessPermissions {
+        core1: true,
+        ..Rp2350AccessPermissions::SECURE_AND_NONSECURE
+    };
+    for offset in [0x48, 0x9c] {
+        unsafe { write_rp2350_accessctrl(offset, permissions) };
+        assert_eq!(
+            unsafe { core::ptr::read_volatile((0x4006_0000 + offset) as *const u32) },
+            permissions.bits()
+        );
+    }
+    #[cfg(feature = "rp-composite-tz-ble-polling-experimental")]
+    configure_polling_cyw43_access(true);
+}
+
+
+#[cfg(feature = "rp-composite-tz-secure")]
+pub fn configure_composite_frontend_irqs() {
+    assert_eq!(rp_pac::SIO.cpuid().read(), 1);
+    let (pio_mask, dma_mask) = if cfg!(feature = "rp-composite-tz-ble-polling-experimental") {
+        let dma_mask = (1 << (rp_pac::Interrupt::DMA_IRQ_0 as u32))
+            | (1 << (rp_pac::Interrupt::DMA_IRQ_1 as u32))
+            | (1 << (rp_pac::Interrupt::DMA_IRQ_2 as u32))
+            | (1 << (rp_pac::Interrupt::DMA_IRQ_3 as u32));
+        (1 << (rp_pac::Interrupt::PIO0_IRQ_0 as u32), dma_mask)
+    } else {
+        (0, 0)
+    };
+    let mask = (1 << 4) | (1 << 14) | pio_mask;
+    unsafe {
+        core::ptr::write_volatile(0xe000_e180 as *mut u32, mask | dma_mask);
+        core::ptr::write_volatile(0xe000_e280 as *mut u32, mask | dma_mask);
+        let register = 0xe000_e380 as *mut u32;
+        core::ptr::write_volatile(
+            register,
+            (core::ptr::read_volatile(register) & !0xf & !dma_mask) | mask,
+        );
+    }
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 pub fn configure_rp2350_normal_access() {
     const XIP_MAIN_OFFSET: usize = 0x18;
     const SRAM0_OFFSET: usize = 0x1c;
@@ -137,6 +306,7 @@ pub fn configure_rp2350_normal_access() {
     const IO_BANK0_OFFSET: usize = 0x68;
     const PADS_BANK0_OFFSET: usize = 0x70;
     const USBCTRL_OFFSET: usize = 0x48;
+    const SPI0_OFFSET: usize = 0x90;
     const TIMER0_OFFSET: usize = 0x98;
     const UART0_OFFSET: usize = 0xa0;
     const TRNG_OFFSET: usize = 0xb4;
@@ -164,7 +334,10 @@ pub fn configure_rp2350_normal_access() {
             IO_BANK0_OFFSET,
             PADS_BANK0_OFFSET,
             USBCTRL_OFFSET,
+
+            SPI0_OFFSET,
             TIMER0_OFFSET,
+
             UART0_OFFSET,
             TRNG_OFFSET,
             CLOCKS_OFFSET,
@@ -184,8 +357,12 @@ pub fn configure_rp2350_normal_access() {
     cortex_m::asm::isb();
 }
 
+
+
+
+
 #[cfg(feature = "trustzone-handoff")]
-/// Delegate initialized USB and its IRQ exclusively; Secure retains clock/reset ownership.
+
 pub fn grant_rp2350_usb_to_nonsecure() {
     const USBCTRL_OFFSET: usize = 0x48;
     unsafe {
@@ -210,8 +387,12 @@ pub fn grant_rp2350_usb_to_nonsecure() {
     cortex_m::asm::isb();
 }
 
+
+
+
+
 #[cfg(feature = "trustzone-handoff")]
-/// Delegate initialized TIMER0 and IRQ0; reserve alarm ownership against competing consumers.
+
 pub fn grant_rp2350_timer0_alarm0_to_nonsecure() {
     const TIMER0_OFFSET: usize = 0x98;
     unsafe {
@@ -232,8 +413,11 @@ pub fn grant_rp2350_timer0_alarm0_to_nonsecure() {
     cortex_m::asm::isb();
 }
 
+
+
+
 #[cfg(feature = "rp-internal-uart")]
-/// Delegate UART0/GP0/GP1 for polling; IO bank delegation is not per-pin CTRL secrecy.
+
 pub fn grant_rp2350_uart0_to_nonsecure() {
     unsafe {
         write_rp2350_accessctrl(0xa0, Rp2350AccessPermissions::SECURE_AND_NONSECURE);
@@ -248,17 +432,19 @@ pub fn grant_rp2350_uart0_to_nonsecure() {
         }
         let mask = core::ptr::read_volatile(0x4006_000c as *const u32);
         core::ptr::write_volatile(0x4006_000c as *mut u32, mask | 3);
+
     }
     cortex_m::asm::dsb();
     cortex_m::asm::isb();
 }
 
+
 #[cfg(all(
     feature = "trustzone-usb-ble-secure-experimental",
     not(feature = "rp2350-cyw43-polling")
 ))]
-/// Secure startup DMA/PIO delegation requiring idle exclusive channels, DMA MPU and matching NS buffers.
-/// Pad/control bank delegation is broader than per-pin ownership.
+
+
 pub fn grant_rp2350_cyw43_to_nonsecure() {
     const DMA_OFFSET: usize = 0x44;
     const PIO0_OFFSET: usize = 0x4c;
@@ -273,6 +459,7 @@ pub fn grant_rp2350_cyw43_to_nonsecure() {
         for offset in [DMA_OFFSET, IO_BANK0_OFFSET] {
             write_rp2350_accessctrl(offset, Rp2350AccessPermissions::SECURE_AND_NONSECURE);
         }
+
 
         for pin in [23, 25] {
             rp_pac::PADS_BANK0.gpio(pin).write(|w| {
@@ -297,6 +484,8 @@ pub fn grant_rp2350_cyw43_to_nonsecure() {
 
         core::ptr::write_volatile(0x4006_000c as *mut u32, 0x2380_0000);
 
+
+
         core::ptr::write_volatile((DMA + 0x480) as *mut u32, 0x1);
         core::ptr::write_volatile((DMA + 0x484) as *mut u32, 0x1);
         core::ptr::write_volatile((DMA + 0x4c0) as *mut u32, 0x1);
@@ -320,14 +509,31 @@ pub fn grant_rp2350_cyw43_to_nonsecure() {
     cortex_m::asm::isb();
 }
 
+
 #[cfg(all(
     feature = "trustzone-usb-ble-secure-experimental",
     feature = "rp2350-cyw43-polling"
 ))]
-/// Secure startup polling delegation; reset and close DMA before NS entry, with exclusive PIO/pin ownership.
-/// Bank-level pad/control delegation does not provide per-pin isolation.
+
+
 pub fn grant_rp2350_cyw43_to_nonsecure() {
+    configure_polling_cyw43_access(false);
+    route_polling_cyw43_irq();
+}
+
+#[cfg(any(
+    all(
+        feature = "trustzone-usb-ble-secure-experimental",
+        feature = "rp2350-cyw43-polling"
+    ),
+    feature = "rp-composite-tz-ble-polling-experimental"
+))]
+fn configure_polling_cyw43_access(core1: bool) {
+    let (peripheral, pads) = Rp2350AccessPermissions::polling_cyw43(core1);
     unsafe {
+
+
+
         rp_pac::RESETS.reset().modify(|w| w.set_dma(true));
         write_rp2350_accessctrl(0x44, Rp2350AccessPermissions::SECURE_ONLY);
         rp_pac::RESETS.reset().modify(|w| w.set_dma(false));
@@ -338,8 +544,9 @@ pub fn grant_rp2350_cyw43_to_nonsecure() {
         while !rp_pac::RESETS.reset_done().read().pio0() {
             core::hint::spin_loop();
         }
-        write_rp2350_accessctrl(0x4c, Rp2350AccessPermissions::SECURE_AND_NONSECURE);
-        write_rp2350_accessctrl(0x68, Rp2350AccessPermissions::SECURE_AND_NONSECURE);
+        write_rp2350_accessctrl(0x4c, peripheral);
+        write_rp2350_accessctrl(0x68, peripheral);
+
 
         for pin in [23, 24, 25, 29] {
             rp_pac::PADS_BANK0.gpio(pin).write(|w| {
@@ -350,12 +557,20 @@ pub fn grant_rp2350_cyw43_to_nonsecure() {
                 w.set_slewfast(true);
             });
         }
-        write_rp2350_accessctrl(
-            0x70,
-            Rp2350AccessPermissions::SECURE_AND_NONSECURE_UNPRIVILEGED,
-        );
+        write_rp2350_accessctrl(0x70, pads);
         let mask = core::ptr::read_volatile(0x4006_000c as *const u32);
         core::ptr::write_volatile(0x4006_000c as *mut u32, mask | 0x2380_0000);
+    }
+    cortex_m::asm::dsb();
+    cortex_m::asm::isb();
+}
+
+#[cfg(all(
+    feature = "trustzone-usb-ble-secure-experimental",
+    feature = "rp2350-cyw43-polling"
+))]
+fn route_polling_cyw43_irq() {
+    unsafe {
         let irq = 1 << (rp_pac::Interrupt::PIO0_IRQ_0 as u32);
         let dma_irqs = (1 << (rp_pac::Interrupt::DMA_IRQ_0 as u32))
             | (1 << (rp_pac::Interrupt::DMA_IRQ_1 as u32))
@@ -381,9 +596,18 @@ unsafe fn write_rp2350_accessctrl(offset: usize, permissions: Rp2350AccessPermis
     }
 }
 
+
+
+
+
+
+
+
+
+
 #[cfg(feature = "trustzone-handoff")]
-/// # Safety
-/// Require validated matching NS image/vector and complete memory/peripheral/IRQ attribution before crossing domains.
+
+
 pub unsafe fn handoff_arm_nonsecure(
     sau: &mut cortex_m::peripheral::SAU,
     vector: NonsecureVector,

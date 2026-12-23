@@ -1,5 +1,26 @@
 #![no_std]
+#![cfg_attr(feature = "wroom-cooperative-flash", feature(asm_experimental_arch))]
 
+#[cfg(all(
+    feature = "board-wroom-32e",
+    feature = "ble-dual-core",
+    feature = "ap-three-app-base",
+    not(feature = "wroom-cooperative-flash")
+))]
+compile_error!("WROOM 3AP dual-core requires wroom-cooperative-flash");
+
+#[cfg(feature = "wroom-cooperative-flash")]
+pub mod flash_rendezvous;
+
+#[cfg(feature = "ap-ecc-composite")]
+#[path = "../../esp-common/src/ap_composite.rs"]
+pub mod ap_composite;
+#[cfg(feature = "ap-object-media")]
+#[path = "../../esp-common/src/object_flash.rs"]
+pub mod object_flash;
+#[cfg(feature = "ap-uart-ccid")]
+#[path = "../../esp-common/src/chunk_uart.rs"]
+pub mod chunk_uart;
 #[cfg(feature = "ble-dual-core")]
 #[path = "../../esp-common/src/app_core.rs"]
 pub mod app_core;

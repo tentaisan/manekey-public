@@ -21,20 +21,41 @@ use crate::{
     usb_ingress::{SharedArbiter as GenericSharedArbiter, UsbIngressFrontend},
 };
 
-#[cfg(any(feature = "usb-ble-dual-task", feature = "usb-ble-dual-core"))]
+#[cfg(all(
+    any(feature = "usb-ble-dual-task", feature = "usb-ble-dual-core"),
+    not(feature = "ap-three-app-base")
+))]
 pub(crate) type SelectedBackend = MailboxTrustedBackend<
     LocalMailboxTransport<'static, TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX>,
 >;
 #[cfg(all(
+    feature = "ap-three-app-base",
+    any(feature = "usb-ble-dual-task", feature = "usb-ble-dual-core")
+))]
+pub(crate) type SelectedBackend = manekey::frontend::ingress::external_apdu::FidoGate<
+    'static,
+    MailboxTrustedBackend<
+        LocalMailboxTransport<'static, TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX>,
+    >,
+>;
+#[cfg(all(
     not(any(feature = "usb-ble-dual-task", feature = "usb-ble-dual-core")),
-    not(feature = "up-always-present")
+    not(feature = "up-always-present"),
+    not(feature = "ap-three-app-base")
 ))]
 pub(crate) type SelectedBackend = EspSharedTrustedDispatcher;
 #[cfg(all(
     not(any(feature = "usb-ble-dual-task", feature = "usb-ble-dual-core")),
-    feature = "up-always-present"
+    feature = "up-always-present",
+    not(feature = "ap-three-app-base")
 ))]
 pub(crate) type SelectedBackend = EspAlwaysSharedTrustedDispatcher;
+#[cfg(all(feature = "ap-three-app-direct", not(feature = "up-always-present")))]
+pub type SelectedBackend =
+    manekey::frontend::ingress::external_apdu::FidoGate<'static, EspSharedTrustedDispatcher>;
+#[cfg(all(feature = "ap-three-app-direct", feature = "up-always-present"))]
+pub type SelectedBackend =
+    manekey::frontend::ingress::external_apdu::FidoGate<'static, EspAlwaysSharedTrustedDispatcher>;
 
 const BLE_INGRESS: IngressId = IngressId::new(IngressKind::Ble, 0);
 /// Cooperative transport ownership, not PMS isolation; NoopRawMutex excludes neither IRQ nor other-core access.

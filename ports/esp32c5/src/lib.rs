@@ -2,6 +2,9 @@
 
 #[cfg(feature = "adc-entropy")]
 pub mod adc_entropy;
+#[cfg(any(feature = "ap-ecc-composite", feature = "pmp-ap-media"))]
+#[path = "../../esp-common/src/ap_composite.rs"]
+pub mod ap_composite;
 #[cfg(feature = "ble")]
 #[path = "../../esp-common/src/ble_fido.rs"]
 pub mod ble_fido;
@@ -11,6 +14,9 @@ pub mod ble_ingress;
 pub mod board;
 #[cfg(feature = "ble")]
 pub mod board_ui;
+#[cfg(feature = "ap-three-app-base")]
+#[path = "../../esp-common/src/chunk_uart.rs"]
+pub mod chunk_uart;
 #[cfg(feature = "client-pin-volatile")]
 #[path = "../../esp-common/src/client_pin.rs"]
 pub mod client_pin;
@@ -39,12 +45,17 @@ pub mod managed_key_storage;
 ))]
 pub mod ml_dsa_backend;
 
+
+
+#[cfg(any(feature = "ap-ecc-composite", feature = "pmp-ap-media"))]
+#[path = "../../esp-common/src/object_flash.rs"]
+pub mod object_flash;
 #[cfg(any(feature = "client-pin-flash", feature = "pmp-persistent-pin"))]
 #[path = "../../esp-common/src/pin_flash_storage.rs"]
 pub mod pin_flash_storage;
 #[cfg(feature = "pmp-baremetal")]
 pub mod pmp_boundary;
-#[cfg(any(feature = "pmp-baremetal", any()))]
+#[cfg(any(feature = "pmp-baremetal", any()                             ))]
 pub mod pmp_memory;
 #[cfg(feature = "pmp-baremetal")]
 pub mod pmp_monitor;

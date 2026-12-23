@@ -1,13 +1,68 @@
+
+
+
+
+
+
+
+
+
 use super::ingress::{IngressArbiter, IngressId, IngressKind};
 use crate::ctaphid::trusted::{TrustedBackend, TrustedResult};
 use crate::transport::interconnect::{
     InterconnectDecoder, InterconnectFrame, InterconnectFrameError, InterconnectFrameKind,
 };
 
+
+
+
+
 pub const INTERNAL_CTAP2_CHANNEL: u8 = 2;
+
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QueuedControl {
+    Other,
+    Partial,
+    Complete,
+}
+
+
+pub fn queued_control_prefix(bytes: &[u8], channel: u8) -> QueuedControl {
+    use crate::transport::interconnect::{MAGIC, VERSION};
+    if bytes.is_empty() {
+        return QueuedControl::Other;
+    }
+    if bytes[0] != MAGIC[0]
+        || (bytes.len() > 1 && bytes[1] != MAGIC[1])
+        || (bytes.len() > 2 && bytes[2] != VERSION)
+        || (bytes.len() > 3
+            && bytes[3] != InterconnectFrameKind::Cancel as u8
+            && bytes[3] != InterconnectFrameKind::Reset as u8)
+        || (bytes.len() > 4 && bytes[4] != channel)
+        || (bytes.len() > 7 && bytes[7] != 0)
+        || (bytes.len() > 8 && bytes[8] != 0)
+    {
+        return QueuedControl::Other;
+    }
+    if bytes.len() < 11 {
+        return QueuedControl::Partial;
+    }
+    let mut decoder = InterconnectDecoder::<11>::new();
+    for byte in &bytes[..11] {
+        match decoder.push(*byte) {
+            Ok(Some(_)) => return QueuedControl::Complete,
+            Err(_) => return QueuedControl::Other,
+            _ => {}
+        }
+    }
+    QueuedControl::Other
+}
+
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum InternalCtapResult<'a> {
+
     Response(&'a [u8]),
 
     UserPresencePending,
@@ -28,6 +83,11 @@ impl<'a> From<TrustedResult<'a>> for InternalCtapResult<'a> {
     }
 }
 
+
+
+
+
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InternalTransportEvent<'a> {
     Ctap2Request(&'a [u8]),
@@ -35,6 +95,7 @@ pub enum InternalTransportEvent<'a> {
     Cancel,
     LinkLost,
 }
+
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum InternalTransportResult<'a> {
@@ -58,15 +119,30 @@ impl<'a> From<InternalCtapResult<'a>> for InternalTransportResult<'a> {
     }
 }
 
+
+
+
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InternalCtapFrontend {
     ingress: IngressId,
 }
 
+
+
+
+
+
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InternalTransport {
     frontend: InternalCtapFrontend,
 }
+
+
+
+
+
 
 /// Bounded CTAP2 link framing; CRC does not authenticate the peer.
 /// Continue poll_cancel after disconnect when a backend remains owned.
@@ -75,10 +151,14 @@ pub struct InterconnectCtap2Frontend<const MAX_FRAME: usize> {
     transport: InternalTransport,
     channel: u8,
     cancelling: bool,
+    auto_poll: bool,
+    auto_sequence: Option<u16>,
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InterconnectCtap2Outcome {
+
     Response { len: usize },
 
     UserPresencePending,
@@ -94,6 +174,7 @@ pub enum InterconnectCtap2Outcome {
     LinkClosed,
 }
 
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InterconnectCtap2Error {
     Frame(InterconnectFrameError),
@@ -108,9 +189,11 @@ impl From<InterconnectFrameError> for InterconnectCtap2Error {
 }
 
 impl<const MAX_FRAME: usize> InterconnectCtap2Frontend<MAX_FRAME> {
+
     pub const fn new(instance: u8) -> Self {
         Self::with_channel(instance, INTERNAL_CTAP2_CHANNEL)
     }
+
 
     pub const fn with_channel(instance: u8, channel: u8) -> Self {
         Self {
@@ -118,6 +201,76 @@ impl<const MAX_FRAME: usize> InterconnectCtap2Frontend<MAX_FRAME> {
             transport: InternalTransport::new(instance),
             channel,
             cancelling: false,
+            auto_poll: false,
+            auto_sequence: None,
+        }
+    }
+
+
+    pub fn enable_auto_poll(&mut self) {
+        self.auto_poll = true;
+    }
+
+    pub fn auto_pending(&self) -> bool {
+        self.auto_sequence.is_some()
+    }
+
+
+    pub fn consume_queued_control<T: TrustedBackend>(
+        &mut self,
+        arbiter: &mut IngressArbiter<T>,
+        control: &[u8],
+        response: &mut [u8],
+    ) -> bool {
+        if queued_control_prefix(control, self.channel) != QueuedControl::Complete {
+            return false;
+        }
+        zeroize::Zeroize::zeroize(response);
+        for byte in &control[..11] {
+            let _ = self.push_byte(arbiter, *byte, response);
+        }
+        true
+    }
+
+
+    pub fn poll_auto<T: TrustedBackend>(
+        &mut self,
+        arbiter: &mut IngressArbiter<T>,
+        output: &mut [u8],
+    ) -> Result<Option<usize>, InterconnectCtap2Error> {
+        let Some(sequence) = self.auto_sequence else {
+            return Ok(None);
+        };
+        match self
+            .transport
+            .handle_event(arbiter, InternalTransportEvent::Poll)
+        {
+            InternalTransportResult::Response(payload) => {
+                self.auto_sequence = None;
+                Ok(Some(
+                    InterconnectFrame::new(
+                        InterconnectFrameKind::Data,
+                        self.channel,
+                        sequence,
+                        payload,
+                    )
+                    .encode_into(output)?,
+                ))
+            }
+            InternalTransportResult::UserPresencePending | InternalTransportResult::NoResponse => {
+                Ok(None)
+            }
+            _ => {
+                self.auto_sequence = None;
+                Ok(None)
+            }
+        }
+    }
+
+
+    pub fn expire_auto<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) {
+        if self.auto_sequence.take().is_some() {
+            self.disconnect(arbiter);
         }
     }
 
@@ -129,13 +282,18 @@ impl<const MAX_FRAME: usize> InterconnectCtap2Frontend<MAX_FRAME> {
         self.channel
     }
 
+
     pub const fn is_receiving(&self) -> bool {
         self.decoder.is_receiving()
     }
 
+
+
     pub fn discard_partial_frame(&mut self) {
         self.decoder.reset();
     }
+
+
 
     pub fn poll_cancel<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) -> bool {
         let ingress = self.ingress_id();
@@ -150,7 +308,9 @@ impl<const MAX_FRAME: usize> InterconnectCtap2Frontend<MAX_FRAME> {
         false
     }
 
+
     pub fn disconnect<T: TrustedBackend>(&mut self, arbiter: &mut IngressArbiter<T>) {
+        self.auto_sequence = None;
         self.decoder.reset();
         let _ = self
             .transport
@@ -158,12 +318,29 @@ impl<const MAX_FRAME: usize> InterconnectCtap2Frontend<MAX_FRAME> {
         self.cancelling = arbiter.is_owned_by(self.ingress_id());
     }
 
-    /// Encodes a completed response into output; encoding failure may follow backend completion.
+
+
+
+
+
+
+    /// Encodes a completed response into output. Encoding failure may follow backend completion.
     pub fn push_byte<T: TrustedBackend>(
         &mut self,
         arbiter: &mut IngressArbiter<T>,
         byte: u8,
         output: &mut [u8],
+    ) -> Result<Option<InterconnectCtap2Outcome>, InterconnectCtap2Error> {
+        self.push_byte_with(arbiter, byte, |frame| frame.encode_into(output))
+    }
+
+
+
+    pub fn push_byte_with<T: TrustedBackend>(
+        &mut self,
+        arbiter: &mut IngressArbiter<T>,
+        byte: u8,
+        mut response: impl FnMut(InterconnectFrame<'_>) -> Result<usize, InterconnectFrameError>,
     ) -> Result<Option<InterconnectCtap2Outcome>, InterconnectCtap2Error> {
         let _ = self.poll_cancel(arbiter);
         let Some(frame) = self.decoder.push(byte)? else {
@@ -197,13 +374,12 @@ impl<const MAX_FRAME: usize> InterconnectCtap2Frontend<MAX_FRAME> {
 
         let outcome = match self.transport.handle_event(arbiter, event) {
             InternalTransportResult::Response(payload) => {
-                let len = InterconnectFrame::new(
+                let len = response(InterconnectFrame::new(
                     InterconnectFrameKind::Data,
                     self.channel,
                     sequence,
                     payload,
-                )
-                .encode_into(output)?;
+                ))?;
                 InterconnectCtap2Outcome::Response { len }
             }
             InternalTransportResult::UserPresencePending => {
@@ -215,6 +391,24 @@ impl<const MAX_FRAME: usize> InterconnectCtap2Frontend<MAX_FRAME> {
             InternalTransportResult::NoResponse => InterconnectCtap2Outcome::NoResponse,
             InternalTransportResult::LinkClosed => InterconnectCtap2Outcome::LinkClosed,
         };
+
+        if self.auto_poll {
+            match (event, outcome) {
+                (
+                    InternalTransportEvent::Ctap2Request(_),
+                    InterconnectCtap2Outcome::UserPresencePending,
+                ) => self.auto_sequence = Some(sequence),
+                (
+                    InternalTransportEvent::Poll,
+                    InterconnectCtap2Outcome::Response { .. }
+                    | InterconnectCtap2Outcome::InvalidRequest,
+                ) => self.auto_sequence = None,
+                (InternalTransportEvent::Cancel | InternalTransportEvent::LinkLost, _) => {
+                    self.auto_sequence = None
+                }
+                _ => {}
+            }
+        }
 
         if matches!(
             event,
@@ -267,6 +461,7 @@ impl InternalTransport {
 }
 
 impl InternalCtapFrontend {
+
     pub const fn new(instance: u8) -> Self {
         Self {
             ingress: IngressId::new(IngressKind::Internal, instance),
@@ -277,6 +472,7 @@ impl InternalCtapFrontend {
         self.ingress
     }
 
+
     pub fn submit_cbor<'a, T: TrustedBackend>(
         &self,
         arbiter: &'a mut IngressArbiter<T>,
@@ -285,6 +481,7 @@ impl InternalCtapFrontend {
         arbiter.submit_cbor(self.ingress, request).into()
     }
 
+
     pub fn poll<'a, T: TrustedBackend>(
         &self,
         arbiter: &'a mut IngressArbiter<T>,
@@ -292,9 +489,11 @@ impl InternalCtapFrontend {
         arbiter.poll(self.ingress).map(Into::into)
     }
 
+
     pub fn cancel<T: TrustedBackend>(&self, arbiter: &mut IngressArbiter<T>) -> bool {
         arbiter.cancel(self.ingress)
     }
+
 
     pub fn finish_cancel<T: TrustedBackend>(&self, arbiter: &mut IngressArbiter<T>) -> bool {
         arbiter.finish_cancel(self.ingress)

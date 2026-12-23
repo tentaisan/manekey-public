@@ -1,3 +1,9 @@
+
+
+
+
+
+
 #[cfg(feature = "experimental-ml-dsa-rustcrypto")]
 use ml_dsa::{
     EncodedSignature, EncodedVerifyingKey, Keypair, MlDsa44, Signature, SigningKey, VerifyingKey,
@@ -11,6 +17,7 @@ pub use crate::ctaphid::credential_signature::{
 #[cfg(feature = "experimental-ml-dsa-rustcrypto")]
 use crate::ctaphid::{credential::CredentialAlgorithm, entropy::EntropySource};
 
+
 pub const ML_DSA_44_COSE_ALGORITHM: i32 = -48;
 
 pub const ML_DSA_COSE_KEY_TYPE: u64 = 7;
@@ -23,7 +30,11 @@ pub const ML_DSA_44_SIGNATURE_LEN: usize = 2_420;
 
 pub const ML_DSA_44_COSE_PUBLIC_KEY_LEN: usize = 1_322;
 
-/// Checks key length and writes COSE bytes; callers validate public-key contents.
+
+
+
+
+/// Checks key length and writes COSE bytes. Callers validate public-key contents.
 pub fn write_ml_dsa_44_cose_public_key<'a>(
     output: &'a mut [u8],
     public_key: &[u8],
@@ -31,6 +42,17 @@ pub fn write_ml_dsa_44_cose_public_key<'a>(
     if public_key.len() != ML_DSA_44_PUBLIC_KEY_LEN {
         return Err(CredentialSignatureError::InvalidPublicKey);
     }
+    write_ml_dsa_44_cose_public_key_generated(output, |out| {
+        out[..public_key.len()].copy_from_slice(public_key);
+        Ok(public_key.len())
+    })
+}
+
+
+pub fn write_ml_dsa_44_cose_public_key_generated(
+    output: &mut [u8],
+    generate: impl FnOnce(&mut [u8]) -> Result<usize, CredentialSignatureError>,
+) -> Result<&[u8], CredentialSignatureError> {
     if output.len() < ML_DSA_44_COSE_PUBLIC_KEY_LEN {
         return Err(CredentialSignatureError::BufferTooSmall);
     }
@@ -54,11 +76,26 @@ pub fn write_ml_dsa_44_cose_public_key<'a>(
     writer
         .write_negint(-1)
         .ok_or(CredentialSignatureError::BufferTooSmall)?;
+    let mut error = CredentialSignatureError::BufferTooSmall;
     writer
-        .write_bytes(public_key)
-        .ok_or(CredentialSignatureError::BufferTooSmall)?;
+        .write_bytes_generated(ML_DSA_44_PUBLIC_KEY_LEN, |out| match generate(out) {
+            Ok(ML_DSA_44_PUBLIC_KEY_LEN) => Some(ML_DSA_44_PUBLIC_KEY_LEN),
+            Ok(_) => {
+                error = CredentialSignatureError::InvalidPublicKey;
+                None
+            }
+            Err(e) => {
+                error = e;
+                None
+            }
+        })
+        .ok_or(error)?;
     Ok(writer.finish())
 }
+
+
+
+
 
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg(feature = "experimental-ml-dsa-rustcrypto")]

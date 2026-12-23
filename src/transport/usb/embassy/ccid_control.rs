@@ -1,3 +1,5 @@
+
+
 use core::cell::{Cell, RefCell};
 use core::mem::MaybeUninit;
 
@@ -53,12 +55,19 @@ pub(super) struct CcidControlShared {
 }
 
 impl CcidControlShared {
-    const fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self {
             abort: Mutex::new(RefCell::new(CcidAbortControl::new())),
             reset_generation: Mutex::new(Cell::new(0)),
         }
     }
+
+
+
+
+
+
+
 
     pub(super) fn take_abort(&self) -> Option<(u8, u8)> {
         self.abort.lock(|abort| abort.borrow_mut().take())

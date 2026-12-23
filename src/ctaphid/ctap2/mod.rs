@@ -1,8 +1,24 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 use crate::ctaphid::entropy::EntropySource;
 use crate::ctaphid::key_store::PrivateKeyStore;
 use crate::ctaphid::pin_uv_auth::PinUvAuthProvider;
 use crate::ctaphid::storage::{MAX_RECORDS, Storage, StorageBackend};
 use crate::ctaphid::user_verification::UserVerification;
+
 
 use crate::presence::UserPresence;
 
@@ -10,6 +26,7 @@ pub(crate) mod buffers;
 mod capabilities;
 #[cfg(any(not(feature = "ctap2-no-client-pin"), feature = "hmac-secret"))]
 mod client_pin;
+mod config;
 mod credential_descriptor;
 mod credential_management;
 mod get_assertion;
@@ -18,14 +35,26 @@ mod make_credential;
 mod request;
 mod reset;
 
+
+
 #[cfg(not(feature = "ctap2-no-client-pin"))]
 use self::client_pin::client_pin;
 pub use self::credential_management::CredentialManagementState;
 use self::credential_management::credential_management;
 use self::get_assertion::{get_assertion, get_next_assertion};
-use self::get_info::{get_info, get_info_with_transports, get_info_with_transports_and_algorithms};
+use self::get_info::{get_info, get_info_with_transports};
 use self::make_credential::make_credential;
 use self::request::{Options, PinUvAuth, RequestError};
+
+
+
+
+
+
+
+
+
+
 
 /// Writes GetInfo using configured response capacity; undersized buffers may panic.
 pub fn get_info_response<'a, A: PinUvAuthProvider>(
@@ -34,6 +63,9 @@ pub fn get_info_response<'a, A: PinUvAuthProvider>(
 ) -> &'a [u8] {
     get_info(pin_uv_auth, buf)
 }
+
+
+
 
 /// Overrides advertised transports only; it does not create or authorize a transport.
 /// Requires configured response capacity.
@@ -45,10 +77,23 @@ pub fn get_info_response_with_transports<'a, A: PinUvAuthProvider>(
     get_info_with_transports(pin_uv_auth, buf, transports)
 }
 
+
+
+
+
+
+
+
+
 use crate::presence::PresenceReason;
 
 #[allow(dead_code)]
-mod status {
+pub(crate) mod status {
+
+
+
+
+
 
     pub const OK: u8 = 0x00;
 
@@ -94,7 +139,8 @@ mod status {
 
     pub const PIN_POLICY_VIOLATION: u8 = 0x37;
 
-    pub const PIN_TOKEN_EXPIRED: u8 = 0x38;
+    pub const PIN_TOKEN_EXPIRED: u8 = PIN_AUTH_INVALID;
+    pub const USER_ACTION_TIMEOUT: u8 = 0x2f;
 
     pub const OTHER: u8 = 0x7f;
 
@@ -107,6 +153,11 @@ mod status {
 
 mod cmd {
 
+
+
+
+
+
     pub const AUTHENTICATOR_MAKE_CREDENTIAL: u8 = 0x01;
 
     pub const AUTHENTICATOR_GET_ASSERTION: u8 = 0x02;
@@ -118,22 +169,31 @@ mod cmd {
     pub const AUTHENTICATOR_CLIENT_PIN: u8 = 0x06;
 
     pub const AUTHENTICATOR_RESET: u8 = 0x07;
+    pub const AUTHENTICATOR_SELECTION: u8 = 0x0b;
 
     pub const AUTHENTICATOR_CREDENTIAL_MANAGEMENT: u8 = 0x0a;
 }
+
+
+
+
 
 pub(crate) fn user_presence_reason(data: &[u8]) -> Option<PresenceReason> {
     match data.first().copied() {
         Some(cmd::AUTHENTICATOR_MAKE_CREDENTIAL) => Some(PresenceReason::MakeCredential),
         Some(cmd::AUTHENTICATOR_GET_ASSERTION) => Some(PresenceReason::GetAssertion),
         Some(cmd::AUTHENTICATOR_RESET) => Some(PresenceReason::Reset),
+        Some(cmd::AUTHENTICATOR_SELECTION) if data.len() == 1 => Some(PresenceReason::Other),
         _ => None,
     }
 }
 
+
 pub(crate) const KEEPALIVE_CANCEL_STATUS: u8 = status::KEEPALIVE_CANCEL;
 
 pub(crate) const OPERATION_DENIED_STATUS: u8 = status::OPERATION_DENIED;
+pub(crate) const USER_ACTION_TIMEOUT_STATUS: u8 = status::USER_ACTION_TIMEOUT;
+pub(crate) const NOT_ALLOWED_STATUS: u8 = status::NOT_ALLOWED;
 
 struct MakeCredentialRequest<'a> {
     client_data_hash: [u8; 32],
@@ -144,6 +204,8 @@ struct MakeCredentialRequest<'a> {
     protection: crate::ctaphid::credential::CredentialProtection,
     cred_protect_output: Option<crate::ctaphid::credential::CredentialProtection>,
     hmac_secret_requested: bool,
+    #[cfg(feature = "hmac-secret-mc")]
+    hmac_secret_mc: Option<get_assertion::HmacSecretInput<'a>>,
     cred_blob: Option<&'a [u8]>,
     pub_key_cred_params: &'a [u8],
     exclude_list: Option<&'a [u8]>,
@@ -167,6 +229,7 @@ pub struct AssertionState {
 }
 
 impl AssertionState {
+
     pub const fn new() -> Self {
         Self {
             rp_id_hash: [0; 32],
@@ -183,6 +246,7 @@ impl AssertionState {
         }
     }
 
+
     fn clear(&mut self) {
         #[cfg(feature = "hmac-secret")]
         if let Some(mut state) = self.hmac_secret.take() {
@@ -195,6 +259,7 @@ impl AssertionState {
         self.user_verified = false;
         self.get_cred_blob = false;
     }
+
 
     fn set(
         &mut self,
@@ -227,6 +292,10 @@ impl AssertionState {
         }
     }
 }
+
+
+
+
 
 /// Dispatches with configured response capacity; undersized buffers may panic.
 /// Callers isolate enumeration state to the current session and provide trusted UP/UV adapters.
@@ -265,6 +334,7 @@ pub fn handle<
     )
 }
 
+
 /// Dispatches with caller-supplied advertised transports, not transport authentication.
 /// Requires configured response capacity and session-local enumeration state.
 pub fn handle_with_transports<
@@ -293,7 +363,24 @@ pub fn handle_with_transports<
         return &buf[..1];
     }
 
+    if pin_uv_auth.policy_state().is_err() {
+        buf[0] = status::OTHER;
+        return &buf[..1];
+    }
+
     match data[0] {
+        cmd::AUTHENTICATOR_SELECTION => {
+            assertion_state.clear();
+            credential_management_state.clear();
+            buf[0] = if data.len() != 1 {
+                status::INVALID_LENGTH
+            } else if presence.wait_for_presence() {
+                status::OK
+            } else {
+                status::OPERATION_DENIED
+            };
+            &buf[..1]
+        }
         cmd::AUTHENTICATOR_GET_INFO => {
             assertion_state.clear();
             credential_management_state.clear();
@@ -301,13 +388,28 @@ pub fn handle_with_transports<
                 buf[0] = status::INVALID_LENGTH;
                 &buf[..1]
             } else {
-                get_info_with_transports_and_algorithms(
+                let mut algorithms =
+                    heapless::Vec::<crate::ctaphid::credential::CredentialAlgorithm, 6>::new();
+                for a in crate::ctaphid::credential::CredentialAlgorithm::ALL {
+                    if key_store.supports_algorithm(a) {
+                        let _ = algorithms.push(a);
+                    }
+                }
+                self::get_info::get_info_with_ui_capabilities(
                     pin_uv_auth,
                     buf,
                     transports,
-                    key_store.supports_algorithm(
-                        crate::ctaphid::credential::CredentialAlgorithm::MlDsa44,
-                    ),
+                    &algorithms,
+                    verification.supports_uv(),
+                    algorithms
+                        .iter()
+                        .any(|a| key_store.supports_hmac_secret(*a)),
+                    !algorithms.is_empty()
+                        && algorithms
+                            .iter()
+                            .all(|a| key_store.supports_hmac_secret(*a))
+                        && pin_uv_auth.supports_pin_setting(),
+                    presence.supports_hold(),
                 )
             }
         }
@@ -366,8 +468,25 @@ pub fn handle_with_transports<
             #[cfg(not(feature = "ctap2-no-client-pin"))]
             client_pin(&data[1..], pin_uv_auth, entropy, buf)
         }
+        0x0d => {
+            assertion_state.clear();
+            credential_management_state.clear();
+            if verification.supports_uv() && !pin_uv_auth.pin_is_set() {
+                buf[0] = status::OPERATION_DENIED;
+                return &buf[..1];
+            }
+            buf[0] = config::configure(&data[1..], pin_uv_auth, presence.supports_hold())
+                .err()
+                .unwrap_or(status::OK);
+            &buf[..1]
+        }
         cmd::AUTHENTICATOR_CREDENTIAL_MANAGEMENT => {
             assertion_state.clear();
+            if cfg!(feature = "ctap2-no-credential-management") {
+                credential_management_state.clear();
+                buf[0] = status::INVALID_COMMAND;
+                return &buf[..1];
+            }
             credential_management(
                 &data[1..],
                 storage,

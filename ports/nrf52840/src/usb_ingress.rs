@@ -1,19 +1,21 @@
+
 use crate::{usb_ccid::CcidUsbClass, usb_hid::CtapHidClass};
 use manekey::{
     ctaphid::trusted::TrustedBackend,
     frontend::{
-        ccid::{CCID_RESPONSE_MAX, CcidFrontend},
+        ccid::{CCID_RESPONSE_MAX, CcidApduHandler, CcidFrontend},
         ctaphid::CtaphidReportFrontend,
+        fido_apdu::FidoApduFrontend,
         ingress::{IngressArbiter, IngressId, IngressKind},
     },
     transport::usb::ccid_bulk::CcidBulkAssembler,
 };
 use usb_device::{bus::UsbBus, device::UsbDevice};
 
-/// Single-owner HID/CCID ingress; endpoint acceptance does not acknowledge peer delivery.
-pub struct UsbIngress {
+/// Single-owner HID and CCID ingress. Endpoint acceptance reports local transport progress.
+pub struct UsbIngress<A = FidoApduFrontend> {
     hid: CtaphidReportFrontend,
-    ccid: CcidFrontend,
+    ccid: CcidFrontend<A>,
     request: CcidBulkAssembler<CCID_RESPONSE_MAX>,
     response: [u8; CCID_RESPONSE_MAX],
     tx_len: usize,
@@ -21,11 +23,16 @@ pub struct UsbIngress {
     tx_zlp: bool,
     last_poll: u32,
 }
-impl UsbIngress {
+impl UsbIngress<FidoApduFrontend> {
     pub const fn new() -> Self {
+        Self::with_apdu(FidoApduFrontend::new_ccid(0))
+    }
+}
+impl<A> UsbIngress<A> {
+    pub const fn with_apdu(apdu: A) -> Self {
         Self {
             hid: CtaphidReportFrontend::new(),
-            ccid: CcidFrontend::new(0),
+            ccid: CcidFrontend::with_apdu(apdu),
             request: CcidBulkAssembler::new(),
             response: [0; CCID_RESPONSE_MAX],
             tx_len: 0,
@@ -41,7 +48,9 @@ impl UsbIngress {
         hid: &mut CtapHidClass<'_, B>,
         ccid: &mut CcidUsbClass<'_, B>,
         now: u32,
-    ) {
+    ) where
+        A: CcidApduHandler<IngressArbiter<T>>,
+    {
         let ingress = IngressId::new(IngressKind::UsbHid, 0);
         let active = usb.poll(&mut [hid, ccid]);
         if ccid.take_bus_reset() {
@@ -113,6 +122,7 @@ impl UsbIngress {
         }
     }
 }
+
 
 /// Exclusively reserve RTC2 and keep its LF clock active.
 pub fn start_clock(rtc: nrf52840_pac::RTC2) {

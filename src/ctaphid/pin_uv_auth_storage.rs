@@ -1,4 +1,10 @@
 use super::*;
+#[cfg(feature = "pin-journal-transient-heap")]
+extern crate alloc;
+#[cfg(feature = "pin-journal-transient-heap")]
+use zeroize::Zeroizing;
+
+
 
 const PIN_PAGE_MAGIC: [u8; 4] = *b"PUV1";
 const PIN_PAGE_FORMAT_VERSION: u8 = 1;
@@ -14,13 +20,19 @@ const PIN_STATE_RETRIES_OFFSET: usize = PIN_PAGE_HEADER_LEN + 1;
 const PIN_STATE_HASH_OFFSET: usize = PIN_PAGE_HEADER_LEN + 2;
 const PIN_STATE_HASH_END: usize = PIN_STATE_HASH_OFFSET + 16;
 
+
+
+
+
 /// Stores full pages then commits separately; adapters own durability, exclusion and confidentiality.
 pub trait PinUvAuthPageBackend {
+
     fn read_pin_page(
         &mut self,
         page: usize,
         buf: &mut [u8; PIN_UV_AUTH_PAGE_SIZE],
     ) -> Result<(), PinStorageError>;
+
 
     fn write_pin_page(
         &mut self,
@@ -28,7 +40,13 @@ pub trait PinUvAuthPageBackend {
         buf: &[u8; PIN_UV_AUTH_PAGE_SIZE],
     ) -> Result<(), PinStorageError>;
 
+
     fn commit_pin_page(&mut self, page: usize) -> Result<(), PinStorageError>;
+
+
+    fn cancel_pin_page(&mut self) -> Result<(), PinStorageError> {
+        Err(PinStorageError::WriteFailed)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -42,26 +60,37 @@ struct PinPageState {
     sequence: u32,
 }
 
+
+
+
+
 /// Plaintext CRC journal without rollback protection; no valid page currently loads PIN-unset state.
 pub struct JournaledPinUvAuthStorage<B: PinUvAuthPageBackend> {
     pub(super) backend: B,
+    #[cfg(not(feature = "pin-journal-transient-heap"))]
     page: [u8; PIN_UV_AUTH_PAGE_SIZE],
 }
 
 impl<B: PinUvAuthPageBackend> JournaledPinUvAuthStorage<B> {
+
     pub const fn new(backend: B) -> Self {
         Self {
             backend,
+            #[cfg(not(feature = "pin-journal-transient-heap"))]
             page: [0xff; PIN_UV_AUTH_PAGE_SIZE],
         }
     }
 
-    fn load_active_page(&mut self) -> Result<(PinPageState, PinUvAuthState), PinStorageError> {
-        self.backend.read_pin_page(0, &mut self.page)?;
-        let page_zero = validate_pin_page(&self.page);
+    fn load_active_page(
+        backend: &mut B,
+        page: &mut [u8; PIN_UV_AUTH_PAGE_SIZE],
+    ) -> Result<(PinPageState, PinUvAuthState), PinStorageError> {
+        backend.read_pin_page(0, page)?;
+        let zero_empty = page.iter().all(|byte| *byte == 0xff);
+        let page_zero = validate_pin_page(page);
 
-        self.backend.read_pin_page(1, &mut self.page)?;
-        let page_one = validate_pin_page(&self.page);
+        backend.read_pin_page(1, page)?;
+        let page_one = validate_pin_page(page);
 
         match (page_zero, page_one) {
             (Some((sequence_zero, _)), Some((sequence_one, state_one)))
@@ -76,7 +105,7 @@ impl<B: PinUvAuthPageBackend> JournaledPinUvAuthStorage<B> {
                 ))
             }
             (Some((sequence_zero, state_zero)), _) => {
-                self.backend.read_pin_page(0, &mut self.page)?;
+                backend.read_pin_page(0, page)?;
                 Ok((
                     PinPageState {
                         source: PinPageSource::Committed(0),
@@ -93,7 +122,10 @@ impl<B: PinUvAuthPageBackend> JournaledPinUvAuthStorage<B> {
                 state_one,
             )),
             (None, None) => {
-                self.page = [0xff; PIN_UV_AUTH_PAGE_SIZE];
+                if !zero_empty || !page.iter().all(|byte| *byte == 0xff) {
+                    return Err(PinStorageError::ReadFailed);
+                }
+                page.fill(0xff);
                 Ok((
                     PinPageState {
                         source: PinPageSource::Empty,
@@ -104,33 +136,73 @@ impl<B: PinUvAuthPageBackend> JournaledPinUvAuthStorage<B> {
             }
         }
     }
-}
 
-impl<B: PinUvAuthPageBackend> PinUvAuthStateStorage for JournaledPinUvAuthStorage<B> {
-    fn load_pin_state(&mut self) -> Result<PinUvAuthState, PinStorageError> {
-        self.load_active_page().map(|(_, state)| state)
-    }
-
-    fn store_pin_state(&mut self, state: &PinUvAuthState) -> Result<(), PinStorageError> {
-        let (page_state, _) = self.load_active_page()?;
+    fn store_with_page(
+        backend: &mut B,
+        page: &mut [u8; PIN_UV_AUTH_PAGE_SIZE],
+        state: &PinUvAuthState,
+    ) -> Result<(), PinStorageError> {
+        let (page_state, _) = Self::load_active_page(backend, page)?;
         let target_page = match page_state.source {
             PinPageSource::Committed(0) => 1,
             PinPageSource::Committed(1) | PinPageSource::Empty => 0,
             PinPageSource::Committed(_) => return Err(PinStorageError::WriteFailed),
         };
         let sequence = page_state.sequence.wrapping_add(1);
+        page.fill(0xff);
+        encode_pin_state(page, state);
+        write_pin_page_header(page, sequence);
+        let result = backend
+            .write_pin_page(target_page, page)
+            .and_then(|()| backend.commit_pin_page(target_page));
+        if result.is_err() {
+            let _ = backend.cancel_pin_page();
+        }
+        result
+    }
+}
 
-        self.page = [0xff; PIN_UV_AUTH_PAGE_SIZE];
-        encode_pin_state(&mut self.page, state);
-        write_pin_page_header(&mut self.page, sequence);
-        self.backend.write_pin_page(target_page, &self.page)?;
-        self.backend.commit_pin_page(target_page)
+#[cfg(feature = "pin-journal-transient-heap")]
+fn transient_page(
+    error: PinStorageError,
+) -> Result<Zeroizing<alloc::vec::Vec<u8>>, PinStorageError> {
+    let mut page = Zeroizing::new(alloc::vec::Vec::new());
+    page.try_reserve_exact(PIN_UV_AUTH_PAGE_SIZE)
+        .map_err(|_| error)?;
+    page.resize(PIN_UV_AUTH_PAGE_SIZE, 0xff);
+    Ok(page)
+}
+
+impl<B: PinUvAuthPageBackend> PinUvAuthStateStorage for JournaledPinUvAuthStorage<B> {
+    fn load_pin_state(&mut self) -> Result<PinUvAuthState, PinStorageError> {
+        #[cfg(feature = "pin-journal-transient-heap")]
+        let mut page = transient_page(PinStorageError::ReadFailed)?;
+        #[cfg(feature = "pin-journal-transient-heap")]
+        let page: &mut [u8; PIN_UV_AUTH_PAGE_SIZE] =
+            page.as_mut_slice().try_into().expect("fixed page length");
+        #[cfg(not(feature = "pin-journal-transient-heap"))]
+        let page = &mut self.page;
+        Self::load_active_page(&mut self.backend, page).map(|(_, state)| state)
+    }
+
+    fn store_pin_state(&mut self, state: &PinUvAuthState) -> Result<(), PinStorageError> {
+        #[cfg(feature = "pin-journal-transient-heap")]
+        let mut page = transient_page(PinStorageError::WriteFailed)?;
+        #[cfg(feature = "pin-journal-transient-heap")]
+        let page: &mut [u8; PIN_UV_AUTH_PAGE_SIZE] =
+            page.as_mut_slice().try_into().expect("fixed page length");
+        #[cfg(not(feature = "pin-journal-transient-heap"))]
+        let page = &mut self.page;
+        Self::store_with_page(&mut self.backend, page, state)
     }
 }
 
 fn encode_pin_state(page: &mut [u8; PIN_UV_AUTH_PAGE_SIZE], state: &PinUvAuthState) {
     page[PIN_STATE_SET_OFFSET] = if state.pin_is_set() { 1 } else { 0 };
     page[PIN_STATE_RETRIES_OFFSET] = state.retries();
+    if state.policy() != PinPolicyState::new() {
+        page[PIN_STATE_HASH_END..PIN_STATE_HASH_END + 8].copy_from_slice(&state.policy().encode());
+    }
     if let Some(pin_hash) = state.pin_hash() {
         page[PIN_STATE_HASH_OFFSET..PIN_STATE_HASH_END].copy_from_slice(&pin_hash);
     }
@@ -147,7 +219,11 @@ fn decode_pin_state(page: &[u8; PIN_UV_AUTH_PAGE_SIZE]) -> Option<PinUvAuthState
         ),
         _ => return None,
     };
-    PinUvAuthState::from_stored(pin_hash, retries)
+    let policy = PinPolicyState::decode(&page[PIN_STATE_HASH_END..PIN_STATE_HASH_END + 8])?;
+    PinUvAuthState::from_stored(pin_hash, retries).map(|mut state| {
+        state.set_policy(policy);
+        state
+    })
 }
 
 fn pin_sequence_is_newer(candidate: u32, current: u32) -> bool {

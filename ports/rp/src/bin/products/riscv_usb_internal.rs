@@ -1,3 +1,6 @@
+
+
+
 #[cfg(any(
     feature = "riscv-pmp-usb-internal-ccid",
     not(any(
@@ -9,6 +12,7 @@ use manekey::ctaphid::trusted::TrustedResult;
 use manekey::{
     ctaphid::trusted::{TRUSTED_RESPONSE_MAX, TrustedBackend},
     frontend::{
+        apdu::ApduHandler,
         ccid::{CCID_RESPONSE_MAX, CcidFrontend},
         ctaphid::CtaphidReportFrontend,
         ingress::{IngressArbiter, IngressId, IngressKind},
@@ -24,6 +28,7 @@ use usb_device::{
     device::{UsbDevice, UsbDeviceState},
 };
 use usbd_hid::hid_class::HIDClass;
+use zeroize::Zeroize;
 
 #[cfg(any(
     feature = "riscv-pmp-usb-internal-ccid",
@@ -91,6 +96,32 @@ pub fn run<T: TrustedBackend>(
 pub fn run_with_clock<T: TrustedBackend, B: UsbBus>(
     backend: T,
     pump: &mut impl FnMut(),
+    now_us: impl FnMut() -> u64,
+    usb: &mut UsbDevice<'_, B>,
+    hid: &mut HIDClass<'_, B>,
+    ccid: &mut PollingCcid<'_, B>,
+    usb_progress: &mut impl FnMut(&UsbDevice<'_, B>, bool, bool),
+    read: impl FnMut(&mut [u8]) -> usize,
+    write: impl FnMut(&[u8]),
+) -> ! {
+    run_with_apdu_and_clock(
+        backend,
+        pump,
+        now_us,
+        usb,
+        hid,
+        ccid,
+        usb_progress,
+        read,
+        write,
+        manekey::frontend::fido_apdu::FidoApduFrontend::new_ccid(0),
+        None,
+    )
+}
+
+pub fn run_with_apdu_and_clock<T: TrustedBackend, B: UsbBus, A: ApduHandler<IngressArbiter<T>>>(
+    backend: T,
+    pump: &mut impl FnMut(),
     mut now_us: impl FnMut() -> u64,
     usb: &mut UsbDevice<'_, B>,
     hid: &mut HIDClass<'_, B>,
@@ -98,11 +129,13 @@ pub fn run_with_clock<T: TrustedBackend, B: UsbBus>(
     usb_progress: &mut impl FnMut(&UsbDevice<'_, B>, bool, bool),
     mut read: impl FnMut(&mut [u8]) -> usize,
     mut write: impl FnMut(&[u8]),
+    apdu: A,
+    mut management: Option<&mut dyn UsbClass<B>>,
 ) -> ! {
     const HID: IngressId = IngressId::new(IngressKind::UsbHid, 0);
     let mut arbiter = IngressArbiter::new(backend);
     let mut hid_frontend = CtaphidReportFrontend::new();
-    let mut ccid_frontend = CcidFrontend::new(0);
+    let mut ccid_frontend = CcidFrontend::with_apdu(apdu);
     let mut assembler = CcidBulkAssembler::<CCID_RESPONSE_MAX>::new();
     let mut ccid_response = [0; CCID_RESPONSE_MAX];
     let (mut ccid_len, mut ccid_sent, mut zlp) = (0usize, 0usize, false);
@@ -112,21 +145,36 @@ pub fn run_with_clock<T: TrustedBackend, B: UsbBus>(
     let mut configured = false;
     loop {
         pump();
-        let event = usb.poll(&mut [hid as &mut dyn UsbClass<B>, ccid]);
+        let event = if let Some(class) = management.as_deref_mut() {
+            usb.poll(&mut [hid as &mut dyn UsbClass<B>, ccid, class])
+        } else {
+            usb.poll(&mut [hid as &mut dyn UsbClass<B>, ccid])
+        };
         let now_configured = usb.state() == UsbDeviceState::Configured;
-        if configured && !now_configured {
+        let disconnected = configured && !now_configured;
+        if disconnected {
             hid_frontend.on_link_lost(&mut arbiter, HID);
+            if let Some(class) = management.as_deref_mut() {
+                class.reset();
+            }
         }
         configured = now_configured;
-        if ccid.take_reset() {
+        if ccid.take_reset() || disconnected {
             ccid_frontend.disconnect(&mut arbiter);
             assembler.reset();
+            ccid_response.zeroize();
             ccid_len = 0;
             ccid_sent = 0;
             zlp = false;
         }
         if let Some((slot, sequence)) = ccid.take_abort() {
-            ccid_frontend.begin_abort(&mut arbiter, slot, sequence);
+            if ccid_frontend.begin_abort(&mut arbiter, slot, sequence) {
+                assembler.reset();
+                ccid_response.zeroize();
+                ccid_len = 0;
+                ccid_sent = 0;
+                zlp = false;
+            }
         }
         if event && hid_frontend.current_report().is_none() {
             let mut report = [0; 64];
@@ -134,6 +182,7 @@ pub fn run_with_clock<T: TrustedBackend, B: UsbBus>(
                 hid_frontend.handle_report(&mut arbiter, HID, report);
                 usb_progress(usb, true, false);
             }
+            report.zeroize();
         }
         if ccid_len == 0 && !zlp {
             let mut packet = [0; 64];
@@ -150,6 +199,7 @@ pub fn run_with_clock<T: TrustedBackend, B: UsbBus>(
                     Ok(None) => {}
                 }
             }
+            packet.zeroize();
         }
         let mut input = [0; 64];
         let length = read(&mut input);
@@ -160,25 +210,28 @@ pub fn run_with_clock<T: TrustedBackend, B: UsbBus>(
                 for chunk in internal_response[..len].chunks(32) {
                     write(chunk);
                 }
+                internal_response.zeroize();
             }
             pump();
         }
+        input.zeroize();
         internal.poll_cancel(&mut arbiter);
         pump();
         let now = now_us();
-        if now.saturating_sub(last_poll) >= 100_000 {
+        let emit_extension = now.saturating_sub(last_poll) >= 100_000;
+        if emit_extension {
             last_poll = now;
             if hid_frontend.current_report().is_none() {
                 hid_frontend.poll(&mut arbiter, HID);
             }
-            if ccid_len == 0 && !zlp {
-                ccid_len = ccid_frontend
-                    .poll(&mut arbiter, &mut ccid_response)
-                    .ok()
-                    .flatten()
-                    .unwrap_or(0);
-                ccid_sent = 0;
-            }
+        }
+        if ccid_len == 0 && !zlp {
+            ccid_len = ccid_frontend
+                .poll_with_extension(&mut arbiter, &mut ccid_response, emit_extension)
+                .ok()
+                .flatten()
+                .unwrap_or(0);
+            ccid_sent = 0;
         }
         if let Some(report) = hid_frontend.current_report() {
             if hid.push_raw_input(report).is_ok() {
@@ -192,6 +245,7 @@ pub fn run_with_clock<T: TrustedBackend, B: UsbBus>(
                 ccid_sent += length;
                 if ccid_sent == ccid_len {
                     zlp = ccid_len % 64 == 0;
+                    ccid_response[..ccid_len].zeroize();
                     ccid_len = 0;
                 }
             }

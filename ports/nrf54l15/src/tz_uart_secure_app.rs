@@ -38,6 +38,12 @@ use nrf54l15::{
 };
 use static_cell::StaticCell;
 use {defmt_rtt as _, panic_probe as _};
+
+
+
+#[cfg(feature = "nrf54-tz-3ap-secure-core")]
+#[path = "tz_3ap_owner.rs"]
+mod tz_3ap_owner;
 const SHARED_MEMORY: SharedMemoryRegion = SharedMemoryRegion {
     start: nrf54l15::trustzone::NS_SHARED_START,
     end: nrf54l15::trustzone::NS_SHARED_END + 1,
@@ -53,6 +59,32 @@ static SECURE_LED: StaticCell<Output<'static>> = StaticCell::new();
 #[cfg(feature = "trustzone-secure-uart-user-key")]
 static mut SECURE_LED_PTR: *mut Output<'static> = ptr::null_mut();
 static GATEWAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(any(
+    any()                                             ,
+    feature = "nrf54-tz-3ap-secure-core"
+))]
+static AP_GATEWAY_BUSY: AtomicBool = AtomicBool::new(false);
+#[cfg(any(
+    any()                                             ,
+    feature = "nrf54-tz-3ap-secure-core"
+))]
+static mut AP_OWNER_PTR: *mut nrf54l15::composite_owner::Owner = ptr::null_mut();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 core::arch::global_asm!(
     r#"
     .syntax unified
@@ -83,9 +115,213 @@ nrf54l15_tz_p3_product_gateway_secure:
     .size nrf54l15_tz_p3_product_gateway_secure, . - nrf54l15_tz_p3_product_gateway_secure
 "#
 );
+
+#[cfg(any(
+    any()                              ,
+    feature = "nrf54-tz-3ap-secure-core"
+))]
+core::arch::global_asm!(
+    r#"
+    .syntax unified
+    .thumb
+    .section .nsc, "ax", %progbits
+    .balign 32
+    .global nrf54l15_tz_apdu_budget_gateway
+    .type nrf54l15_tz_apdu_budget_gateway,%function
+    .thumb_func
+nrf54l15_tz_apdu_budget_gateway:
+    sg
+    b.w nrf54l15_tz_apdu_budget_gateway_secure
+    .balign 32, 0
+    .size nrf54l15_tz_apdu_budget_gateway, . - nrf54l15_tz_apdu_budget_gateway
+    .section .text.nrf54l15_tz_apdu_budget_gateway_secure, "ax", %progbits
+    .balign 4
+    .type nrf54l15_tz_apdu_budget_gateway_secure,%function
+    .thumb_func
+nrf54l15_tz_apdu_budget_gateway_secure:
+    push {{r4, lr}}
+    bl nrf54l15_tz_apdu_budget_gateway_impl
+    pop {{r4, lr}}
+    movs r1, #0
+    movs r2, #0
+    movs r3, #0
+    movs r12, #0
+    bxns lr
+    .size nrf54l15_tz_apdu_budget_gateway_secure, . - nrf54l15_tz_apdu_budget_gateway_secure
+"#
+);
+
+#[cfg(feature = "nrf54-tz-3ap-secure-core")]
+core::arch::global_asm!(
+    r#"
+    .syntax unified
+    .thumb
+    .section .nsc, "ax", %progbits
+    .balign 32
+    .global nrf54l15_tz_3ap_monotonic_gateway
+    .type nrf54l15_tz_3ap_monotonic_gateway,%function
+    .thumb_func
+nrf54l15_tz_3ap_monotonic_gateway:
+    sg
+    b.w nrf54l15_tz_3ap_monotonic_secure
+    .balign 32, 0
+    .size nrf54l15_tz_3ap_monotonic_gateway, . - nrf54l15_tz_3ap_monotonic_gateway
+    .section .text.nrf54l15_tz_3ap_monotonic_secure, "ax", %progbits
+    .balign 4
+    .type nrf54l15_tz_3ap_monotonic_secure,%function
+    .thumb_func
+nrf54l15_tz_3ap_monotonic_secure:
+    push {{r4, lr}}
+    bl nrf54l15_tz_3ap_monotonic_impl
+    pop {{r4, lr}}
+    movs r1, #0
+    movs r2, #0
+    movs r3, #0
+    movs r12, #0
+    bxns lr
+    .size nrf54l15_tz_3ap_monotonic_secure, . - nrf54l15_tz_3ap_monotonic_secure
+"#
+);
+
+#[cfg(feature = "nrf54-tz-3ap-secure-core")]
+#[unsafe(no_mangle)]
+extern "C" fn nrf54l15_tz_3ap_monotonic_impl() -> u32 {
+    embassy_time::Instant::now().as_millis() as u32
+}
+
+#[cfg(any(
+    any()                              ,
+    feature = "nrf54-tz-3ap-secure-core"
+))]
+#[unsafe(no_mangle)]
+extern "C" fn nrf54l15_tz_apdu_budget_gateway_impl(descriptor_ptr: u32) -> u32 {
+
+
+    #[cfg(any(
+        any()                                             ,
+        feature = "nrf54-tz-3ap-secure-core"
+    ))]
+    {
+        use manekey::frontend::apdu::ApduHandler;
+        use manekey::security::{trusted_call_error_status, trusted_operation, trusted_status};
+        #[cfg(feature = "nrf54-tz-3ap-secure-core")]
+        const REQUEST: usize = nrf54l15::tz_3ap_limits::REQUEST_MAX;
+        #[cfg(not(feature = "nrf54-tz-3ap-secure-core"))]
+        const REQUEST: usize = 1024;
+        #[cfg(feature = "nrf54-tz-3ap-secure-core")]
+        const RESPONSE: usize = nrf54l15::tz_3ap_limits::RESPONSE_MAX;
+        #[cfg(not(feature = "nrf54-tz-3ap-secure-core"))]
+        const RESPONSE: usize = 1026;
+        if GATEWAY_ACTIVE
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            return trusted_status::BUSY;
+        }
+        let result = (|| {
+            let validated = match unsafe {
+                manekey::boundary::arm_trustzone::read_apdu_call_bounded_in::<{REQUEST as u32}, {RESPONSE as u32}>(
+                    SHARED_MEMORY,
+                    descriptor_ptr,
+                )
+            } {
+                Ok(value) => value,
+                Err(error) => return trusted_call_error_status(error),
+            };
+
+
+            let Some(dispatcher) = (unsafe { DISPATCHER_PTR.as_mut() }) else {
+                return trusted_status::BUSY;
+            };
+            let owner_ptr = core::hint::black_box(unsafe { AP_OWNER_PTR });
+            let Some(owner) = (unsafe { owner_ptr.as_mut() }) else {
+                return trusted_status::BUSY;
+            };
+            if validated.descriptor.status == trusted_operation::APDU_SUBMIT && dispatcher.is_busy()
+            {
+
+
+                return trusted_status::BUSY;
+            }
+            let result = unsafe {
+                manekey::boundary::arm_trustzone::dispatch_validated_apdu_call_bounded::<
+                    REQUEST,
+                    RESPONSE,
+                    _,
+                    _,
+                >(descriptor_ptr, validated.descriptor, owner, &mut ())
+            };
+            AP_GATEWAY_BUSY.store(owner.owns_pending(&()), Ordering::Release);
+            result
+        })();
+
+
+
+
+        GATEWAY_ACTIVE.store(false, Ordering::Release);
+        return result;
+    }
+    #[cfg(not(any(
+        any()                                             ,
+        feature = "nrf54-tz-3ap-secure-core"
+    )))]
+    let _ = descriptor_ptr;
+    #[cfg(not(any(
+        any()                                             ,
+        feature = "nrf54-tz-3ap-secure-core"
+    )))]
+    manekey::security::trusted_status::BUSY
+}
+const fn candidate_ns_flash_end() -> u32 {
+    #[cfg(any(
+        any()                                        ,
+        feature = "nrf54-tz-3ap-secure-core"
+    ))]
+    {
+        0x0016_bfff
+    }
+    #[cfg(not(any(
+        any()                                        ,
+        feature = "nrf54-tz-3ap-secure-core"
+    )))]
+    {
+        NS_FLASH_END
+    }
+}
+
 #[entry]
 /// Initialize once with matched Secure/NS linker regions and reserved private crypto/RRAM/UP owners.
 fn main() -> ! {
+
+
+
+
+
+    #[cfg(feature = "nrf54-tz-3ap-secure-core")]
+    core::hint::black_box(&super::MANEKEY_NRF54_TZ_3AP_ABI_12K_2048);
+    #[cfg(feature = "nrf54-tz-3ap-secure-candidate")]
+    core::hint::black_box(&super::MANEKEY_NRF54_TZ_3AP_SECURE_CANDIDATE);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     let mut core = Peripherals::take().expect("take core peripherals once");
     assert!(core.SAU.region_numbers() >= 3);
     core.SAU
@@ -97,7 +333,7 @@ fn main() -> ! {
             },
             SauRegion {
                 base_address: NS_FLASH_START,
-                limit_address: NS_FLASH_END,
+                limit_address: candidate_ns_flash_end(),
                 attribute: SauRegionAttribute::NonSecure,
             },
             SauRegion {
@@ -117,7 +353,7 @@ fn main() -> ! {
             },
             SauRegion {
                 base_address: NS_FLASH_START,
-                limit_address: NS_FLASH_END,
+                limit_address: candidate_ns_flash_end(),
                 attribute: SauRegionAttribute::NonSecure,
             },
             SauRegion {
@@ -125,6 +361,9 @@ fn main() -> ! {
                 limit_address: NS_RAM_END,
                 attribute: SauRegionAttribute::NonSecure,
             },
+
+
+
             SauRegion {
                 base_address: NS_P2_START,
                 limit_address: NS_UARTE21_END,
@@ -146,8 +385,21 @@ fn main() -> ! {
     SelectedObserver::after_crypto();
     let entropy = build_entropy(shared_rng).expect("secure entropy");
     let rram = init_shared_rram(embassy_nrf::rramc::Nvmc::new(p.RRAMC));
+
+
+
+
+
+
+    #[cfg(feature = "nrf54-tz-3ap-secure-core")]
+    {
+        let owner = tz_3ap_owner::initialize(rram, shared_rng).expect("existing AP media");
+        unsafe { AP_OWNER_PTR = owner as *mut _ };
+    }
     #[cfg(feature = "trustzone-secure-uart-user-key")]
     let presence = {
+
+
         let led = SECURE_LED.init(Output::new(p.P2_00, Level::High, OutputDrive::Standard));
         unsafe { SECURE_LED_PTR = led as *mut _ };
         UserKeyPresence::new(p.P0_00)
@@ -161,9 +413,29 @@ fn main() -> ! {
         &USER_LED_STATUS,
     ));
     unsafe { DISPATCHER_PTR = dispatcher as *mut _ };
+    #[cfg(not(any(
+        any()                                        ,
+        feature = "nrf54-tz-3ap-secure-core"
+    )))]
     configure_nonsecure_memory();
+    #[cfg(any(
+        any()                                        ,
+        feature = "nrf54-tz-3ap-secure-core"
+    ))]
+    nrf54l15::trustzone::configure_candidate_nonsecure_memory();
     #[cfg(feature = "trustzone-secure-uart-product")]
     nrf54l15::trustzone::delegate_external_uart_to_nonsecure();
+    #[cfg(feature = "nrf54-tz-3ap-secure-core")]
+    {
+
+        unsafe {
+            core.NVIC
+                .route_to_nonsecure(embassy_nrf::pac::Interrupt::SERIAL21)
+        };
+        assert!(cortex_m::peripheral::NVIC::is_routed_to_nonsecure(
+            embassy_nrf::pac::Interrupt::SERIAL21
+        ));
+    }
     cortex_m::asm::dsb();
     cortex_m::asm::isb();
     SelectedObserver::ready();
@@ -180,13 +452,54 @@ extern "C" fn nrf54l15_tz_p3_product_gateway_impl(descriptor_ptr: u32) -> u32 {
     }
     let status = {
         match unsafe { DISPATCHER_PTR.as_mut() } {
-            Some(dispatcher) => unsafe {
-                dispatch_trusted_call_in(SHARED_MEMORY, descriptor_ptr, dispatcher)
-            },
+            Some(dispatcher) => {
+                #[cfg(any(
+                    any()                                             ,
+                    feature = "nrf54-tz-3ap-secure-core"
+                ))]
+                {
+                    use manekey::security::{
+                        trusted_call_error_status, trusted_operation, trusted_status,
+                    };
+                    match unsafe {
+                        manekey::boundary::arm_trustzone::read_trusted_call_in(
+                            SHARED_MEMORY,
+                            descriptor_ptr,
+                        )
+                    } {
+                        Ok(validated)
+                            if AP_GATEWAY_BUSY.load(Ordering::Acquire)
+                                && matches!(
+                                    validated.descriptor.status,
+                                    trusted_operation::SUBMIT_CBOR | trusted_operation::SUBMIT_U2F
+                                ) =>
+                        {
+                            trusted_status::BUSY
+                        }
+                        Ok(validated) => unsafe {
+                            manekey::security::dispatch_validated_trusted_call(
+                                descriptor_ptr,
+                                validated.descriptor,
+                                dispatcher,
+                            )
+                        },
+                        Err(error) => trusted_call_error_status(error),
+                    }
+                }
+                #[cfg(not(any(
+                    any()                                             ,
+                    feature = "nrf54-tz-3ap-secure-core"
+                )))]
+                unsafe {
+                    dispatch_trusted_call_in(SHARED_MEMORY, descriptor_ptr, dispatcher)
+                }
+            }
             None => manekey::security::trusted_status::BUSY,
         }
     };
     SelectedObserver::gateway_status(status);
+
+
     #[cfg(feature = "trustzone-secure-uart-user-key")]
     apply_secure_led();
     GATEWAY_ACTIVE.store(false, Ordering::Release);

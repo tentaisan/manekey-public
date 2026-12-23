@@ -6,11 +6,77 @@
 
 #![no_std]
 
+#[cfg(feature = "heap-scratch")]
+extern crate alloc;
+
+
+
+
+
+
+
+
+
+
 // Experimental low-RAM integration, not a FIPS validation or a target stack-fit guarantee.
 // Drop clears this wrapper's fields; it does not establish erasure of all C stack/register intermediates.
 
 use core::ffi::c_int;
 use zeroize::Zeroize;
+
+#[cfg(feature = "heap-scratch")]
+const SCRATCH_ALIGNMENT: usize = 64;
+
+#[cfg(feature = "heap-scratch")]
+#[unsafe(no_mangle)]
+pub extern "C" fn manekey_mldsa_scratch_alloc(size: usize) -> *mut u8 {
+
+
+
+
+
+
+
+
+
+
+
+    let Ok(layout) = alloc::alloc::Layout::from_size_align(size, SCRATCH_ALIGNMENT) else {
+        return core::ptr::null_mut();
+    };
+    if size == 0 {
+        return core::ptr::null_mut();
+    }
+    unsafe { alloc::alloc::alloc(layout) }
+}
+
+#[cfg(feature = "heap-scratch")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn manekey_mldsa_scratch_free(pointer: *mut u8, size: usize) {
+    if pointer.is_null() || size == 0 {
+        return;
+    }
+    let Ok(layout) = alloc::alloc::Layout::from_size_align(size, SCRATCH_ALIGNMENT) else {
+        return;
+    };
+    // The C allocator contract passes back the same pointer and size it received.
+    unsafe {
+        core::slice::from_raw_parts_mut(pointer, size).zeroize();
+
+
+
+
+
+
+
+
+
+
+
+
+        alloc::alloc::dealloc(pointer, layout);
+    }
+}
 
 pub const SEED_LEN: usize = 32;
 pub const RANDOMNESS_LEN: usize = 32;
@@ -28,6 +94,83 @@ pub struct NativeKeypair {
     public_key: [u8; PUBLIC_KEY_LEN],
     secret_key: [u8; SECRET_KEY_LEN],
     initialized: bool,
+}
+
+
+pub struct NativeSigningKey {
+    secret_key: [u8; SECRET_KEY_LEN],
+    initialized: bool,
+}
+
+impl NativeSigningKey {
+    pub const fn empty() -> Self {
+        Self {
+            secret_key: [0; SECRET_KEY_LEN],
+            initialized: false,
+        }
+    }
+
+    pub fn regenerate(
+        &mut self,
+        seed: &[u8; SEED_LEN],
+        public_key: &mut [u8; PUBLIC_KEY_LEN],
+    ) -> Result<(), Error> {
+        self.zeroize();
+        let result = unsafe {
+            manekey_mldsa44_keypair_from_seed(
+                public_key.as_mut_ptr(),
+                self.secret_key.as_mut_ptr(),
+                seed.as_ptr(),
+            )
+        };
+        if result == 0 {
+            self.initialized = true;
+            Ok(())
+        } else {
+            self.zeroize();
+            public_key.zeroize();
+            Err(Error::BackendFailure)
+        }
+    }
+
+    pub fn sign_into(
+        &self,
+        message: &[u8],
+        randomness: &[u8; RANDOMNESS_LEN],
+        signature: &mut [u8; SIGNATURE_LEN],
+    ) -> Result<(), Error> {
+        if !self.initialized {
+            signature.zeroize();
+            return Err(Error::BackendFailure);
+        }
+        let result = unsafe {
+            manekey_mldsa44_sign(
+                signature.as_mut_ptr(),
+                message.as_ptr(),
+                message.len(),
+                randomness.as_ptr(),
+                self.secret_key.as_ptr(),
+            )
+        };
+        if result == 0 {
+            Ok(())
+        } else {
+            signature.zeroize();
+            Err(Error::BackendFailure)
+        }
+    }
+}
+
+impl Zeroize for NativeSigningKey {
+    fn zeroize(&mut self) {
+        self.secret_key.zeroize();
+        self.initialized = false;
+    }
+}
+impl Drop for NativeSigningKey {
+    fn drop(&mut self) {
+        self.zeroize();
+    }
 }
 
 impl NativeKeypair {
@@ -177,46 +320,3 @@ unsafe extern "C" {
         public_key: *const u8,
     ) -> c_int;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

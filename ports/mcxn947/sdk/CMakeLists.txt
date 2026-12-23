@@ -1,0 +1,122 @@
+cmake_minimum_required(VERSION 3.22.0)
+include("${SdkRootDirPath}/cmake/extension/mcux.cmake")
+
+set(usb_example usb_examples/usb_device_composite_hid_mouse_hid_keyboard_lite/bm)
+option(MANEKEY_TASK "Separate the USB worker and the 3AP owner with FreeRTOS" OFF)
+option(MANEKEY_DUAL_CORE "Run the USB worker on CPU1" OFF)
+option(MANEKEY_USB_WORKER_IMAGE "Build the CPU1 RAM image" OFF)
+option(MANEKEY_TRUSTZONE "Build the CPU0 Secure TrustZone candidate" OFF)
+option(MANEKEY_NONSECURE_USB "Build the CPU0 Non-secure USB RAM image" OFF)
+if(MANEKEY_TASK)
+  list(APPEND CONF_FILE "${CMAKE_CURRENT_LIST_DIR}/task.conf")
+endif()
+project(manekey_mcxn947 LANGUAGES ASM C CXX
+  PROJECT_BOARD_PORT_PATH "${board_root}/${board}/${usb_example}")
+include("${SdkRootDirPath}/CMakeLists.txt")
+
+if(NOT board STREQUAL "frdmmcxn947")
+  message(FATAL_ERROR "Select frdmmcxn947")
+endif()
+if((MANEKEY_USB_WORKER_IMAGE AND NOT MANEKEY_NONSECURE_USB AND NOT core_id STREQUAL "cm33_core1") OR
+   (NOT MANEKEY_USB_WORKER_IMAGE AND NOT core_id STREQUAL "cm33_core0") OR
+   (MANEKEY_NONSECURE_USB AND (NOT MANEKEY_USB_WORKER_IMAGE OR NOT core_id STREQUAL "cm33_core0")) OR
+   (MANEKEY_TRUSTZONE AND (MANEKEY_DUAL_CORE OR MANEKEY_TASK OR MANEKEY_USB_WORKER_IMAGE)) OR
+   (MANEKEY_TASK AND (MANEKEY_DUAL_CORE OR MANEKEY_USB_WORKER_IMAGE)))
+  message(FATAL_ERROR "Select the matching CPU and exactly one worker configuration")
+endif()
+if(NOT EXISTS "${MANEKEY_RUST_ARCHIVE}")
+  message(FATAL_ERROR "Set MANEKEY_RUST_ARCHIVE to the matching ManeKey Rust static library")
+endif()
+
+set(usb_board "${board_root}/${board}/${usb_example}")
+if(MANEKEY_USB_WORKER_IMAGE)
+  mcux_add_include(BASE_PATH "${SdkRootDirPath}" INCLUDES "${usb_board}")
+  mcux_add_source(BASE_PATH "${SdkRootDirPath}" SOURCES "${usb_board}/hardware_init.c")
+  if(MANEKEY_NONSECURE_USB)
+    target_compile_definitions(${MCUX_SDK_PROJECT_NAME} PRIVATE MANEKEY_NONSECURE_USB)
+    set_property(SOURCE "${SdkRootDirPath}/${usb_board}/hardware_init.c"
+      APPEND PROPERTY COMPILE_DEFINITIONS
+        "USB_DeviceClockInit=manekey_unused_nonsecure_usb_clock_init")
+  endif()
+else()
+  include("${SdkRootDirPath}/${usb_board}/reconfig.cmake")
+  if(MANEKEY_DUAL_CORE OR MANEKEY_TRUSTZONE)
+    # The worker owns the USB interrupt vector.
+    set_property(SOURCE "${SdkRootDirPath}/${usb_board}/hardware_init.c"
+      APPEND PROPERTY COMPILE_DEFINITIONS "USB1_HS_IRQHandler=manekey_unused_cpu0_usb_irq")
+  endif()
+endif()
+mcux_add_macro(CC "-DUSB_STACK_BM")
+target_include_directories(${MCUX_SDK_PROJECT_NAME} BEFORE PRIVATE
+  "${SdkRootDirPath}/examples/${usb_example}")
+set_property(SOURCE board.c APPEND PROPERTY INCLUDE_DIRECTORIES
+  "${SdkRootDirPath}/components/els_pkc/src/comps/mcuxClExample/inc")
+mcux_add_source(BASE_PATH "${SdkRootDirPath}" SOURCES "examples/${usb_example}/usb_device_ch9.c")
+set(mflash "components/flash/mflash/mcxnx4x")
+mcux_add_include(BASE_PATH "${SdkRootDirPath}" INCLUDES "${mflash}" "components/flash/mflash")
+mcux_add_source(BASE_PATH "${SdkRootDirPath}" SOURCES "${mflash}/mflash_drv.c")
+mcux_add_macro(CC "-DMFLASH_ON_CHIP=1 -DMFLASH_ON_CHIP_USE_FMU=1 -DMFLASH_PHRASE_SIZE=16")
+if(MANEKEY_USB_WORKER_IMAGE)
+  mcux_add_source(BASE_PATH "${CMAKE_CURRENT_LIST_DIR}" SOURCES worker.c usb.c)
+elseif(MANEKEY_DUAL_CORE OR MANEKEY_TRUSTZONE)
+  if(NOT EXISTS "${MANEKEY_CPU1_IMAGE}")
+    message(FATAL_ERROR "Set MANEKEY_CPU1_IMAGE to the matching CPU1 RAM image")
+  endif()
+  configure_file(cpu1_image.S.in cpu1_image.S @ONLY)
+  mcux_add_source(BASE_PATH "${CMAKE_CURRENT_BINARY_DIR}" SOURCES cpu1_image.S)
+  set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/cpu1_image.S"
+    APPEND PROPERTY OBJECT_DEPENDS "${MANEKEY_CPU1_IMAGE}")
+  mcux_add_source(BASE_PATH "${CMAKE_CURRENT_LIST_DIR}" SOURCES board.c flash.c)
+  if(MANEKEY_TRUSTZONE)
+    mcux_add_source(BASE_PATH "${CMAKE_CURRENT_LIST_DIR}" SOURCES trustzone.c)
+    target_compile_definitions(${MCUX_SDK_PROJECT_NAME} PRIVATE MANEKEY_TRUSTZONE)
+    mcux_add_armgcc_configuration(AS "-mcmse" CC "-mcmse" CX "-mcmse" LD "-mcmse")
+  else()
+    mcux_add_source(BASE_PATH "${CMAKE_CURRENT_LIST_DIR}" SOURCES dual_core.c)
+    target_compile_definitions(${MCUX_SDK_PROJECT_NAME} PRIVATE MANEKEY_DUAL_CORE)
+    mcux_add_armgcc_configuration(LD "-Wl,--defsym=__use_shmem__=1")
+  endif()
+else()
+  mcux_add_source(BASE_PATH "${CMAKE_CURRENT_LIST_DIR}" SOURCES board.c usb.c flash.c)
+endif()
+target_link_libraries(${MCUX_SDK_PROJECT_NAME} PRIVATE "${MANEKEY_RUST_ARCHIVE}")
+if(MANEKEY_USB_WORKER_IMAGE)
+  mcux_add_armgcc_configuration(LD "-Wl,--defsym=__stack_size__=0x1000")
+elseif(MANEKEY_TASK)
+  target_compile_definitions(${MCUX_SDK_PROJECT_NAME} PRIVATE MANEKEY_TASK)
+  mcux_add_source(BASE_PATH "${CMAKE_CURRENT_LIST_DIR}" SOURCES task.c)
+  # Context and USB IRQ frames use MSP. The owner retains the Direct stack size.
+  mcux_add_armgcc_configuration(LD "-Wl,--defsym=__stack_size__=0x1000")
+else()
+  mcux_add_armgcc_configuration(LD "-Wl,--defsym=__stack_size__=0x2a000")
+endif()
+
+if(MANEKEY_TRUSTZONE OR MANEKEY_NONSECURE_USB)
+  # Keep the SDK startup and section contract. Override its demonstration
+  # layout for the Secure owner and SRAM-resident USB worker.
+  set(sdk_linker "devices/MCX/MCXN/MCXN947/gcc/MCXN947_cm33_core0_flash.ld")
+  file(READ "${SdkRootDirPath}/${sdk_linker}" layout)
+  if(MANEKEY_TRUSTZONE)
+    if(NOT layout MATCHES "0x20000000, LENGTH = 0x0004E000" OR
+       NOT layout MATCHES "0x00000000; /\\* flexspi boot image")
+      message(FATAL_ERROR "The SDK CPU0 linker layout changed. Recheck Secure aliases and shared RAM.")
+    endif()
+    string(REPLACE "0x00000000; /* flexspi boot image" "0x10000000; /* flexspi boot image" layout "${layout}")
+    string(REPLACE "0x20000000, LENGTH = 0x0004E000" "0x30000000, LENGTH = 0x0004C000" layout "${layout}")
+    string(REPLACE "0x2004E000 - RPMSG_SHMEM_SIZE" "0x3004C000 - RPMSG_SHMEM_SIZE" layout "${layout}")
+  else()
+    # Reserve the first 8 KiB of the shared top of CPU0 SRAM for handoff.
+    set(sdk_worker_linker "devices/MCX/MCXN/MCXN947/gcc/MCXN947_cm33_core1_ram.ld")
+    file(READ "${SdkRootDirPath}/${sdk_worker_linker}" layout)
+    if(NOT layout MATCHES "0x2004E000, LENGTH = 0x00000400" OR
+       NOT layout MATCHES "0x2005B000, LENGTH = 0x0000D000")
+      message(FATAL_ERROR "The SDK worker linker layout changed. Recheck the Non-secure image table.")
+    endif()
+    string(REPLACE "KEEP(*(.isr_vector))" "KEEP(*(.isr_vector))\n    . = ORIGIN(m_interrupts) + 0x300;\n    KEEP(*(.manekey_ns_image))"
+      layout "${layout}")
+  endif()
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/boundary.ld" CONTENT "${layout}" @ONLY)
+  mcux_remove_armgcc_linker_script(BASE_PATH "${SdkRootDirPath}" LINKER "${sdk_linker}")
+  mcux_add_armgcc_linker_script(BASE_PATH "${CMAKE_CURRENT_BINARY_DIR}" LINKER "boundary.ld")
+endif()
+mcux_convert_binary(BINARY "${APPLICATION_BINARY_DIR}/${MCUX_SDK_PROJECT_NAME}.bin")

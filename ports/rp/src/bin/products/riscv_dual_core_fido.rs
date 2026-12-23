@@ -1,3 +1,10 @@
+
+
+
+
+
+
+
 #![no_std]
 #![no_main]
 
@@ -12,9 +19,23 @@ use usbd_hid::hid_class::HIDClass;
 
 #[cfg(any(
     feature = "riscv-dual-core-internal-ccid",
-    all(feature = "riscv-dual-core-ml-dsa-fips204-experimental", any())
+    all(
+        feature = "riscv-dual-core-ml-dsa-fips204-experimental",
+        any()
+    )
 ))]
 use rp235x_hal::{Clock, fugit::RateExtU32};
+
+
+
+
+
+
+
+
+
+
+
 
 #[cfg(feature = "riscv-dual-core-flash")]
 use manekey::boundary::mailbox::{MailboxError, MailboxState};
@@ -29,6 +50,15 @@ use manekey::ctaphid::CtaphidFrontend;
 use manekey::ctaphid::descriptor::REPORT_SIZE as CTAPHID_REPORT_SIZE;
 #[cfg(feature = "riscv-dual-core-trng")]
 use manekey::ctaphid::entropy::HmacDrbgEntropy;
+
+
+
+
+
+
+
+
+
 
 #[cfg(feature = "riscv-dual-core-flash")]
 use manekey::ctaphid::pin_uv_auth::JournaledPinUvAuthStorage;
@@ -77,12 +107,19 @@ use manekey_rp::platform::rp2350::riscv_usb::write_response;
 #[cfg(not(feature = "riscv-dual-core-internal-ccid"))]
 const CTAPHID_POLL_INTERVAL_US: u64 = 100_000;
 
+
 #[cfg(all())]
 type SelectedFlashService = Core0FlashService<
     RiscvFlashStorage,
     RiscvPinUvAuthFlashStorage,
     manekey_rp::platform::rp::storage::RiscvManagedKeyFlashStorage,
 >;
+
+
+
+
+
+
 
 #[unsafe(link_section = ".start_block")]
 #[used]
@@ -139,9 +176,34 @@ type ProbeDispatcher = TrustedDispatcher<
     SelectedPresenceObserver,
 >;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[cfg(all())]
 type SelectedPrivateKeyStore =
     manekey_rp::platform::rp2350::key_store::Keys<Core0FlashStorageClient<'static, 7>>;
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[cfg(not(feature = "riscv-dual-core-flash"))]
 type SelectedStorage = StubStorage;
@@ -160,11 +222,60 @@ type SelectedPinUvAuthProvider = StoredPinUvAuthProvider<
     Rp2350RiscvTokenClock,
 >;
 
-#[cfg(all(not(feature = "riscv-dual-core-trng"), not(any())))]
+#[cfg(all(
+    not(feature = "riscv-dual-core-trng"),
+    not(any()                            )
+))]
 compile_error!("Dual-core products require real TRNG; deterministic entropy is diagnostic-only");
+
+
+
+
+
+
 
 #[cfg(feature = "riscv-dual-core-trng")]
 type SelectedEntropy = HmacDrbgEntropy<RiscvTrng>;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[cfg(feature = "riscv-dual-core-trng")]
 fn selected_entropy(trng: hal::pac::TRNG) -> SelectedEntropy {
@@ -190,6 +301,7 @@ fn selected_pin_uv_auth() -> SelectedPinUvAuthProvider {
 fn selected_pin_uv_auth() -> SelectedPinUvAuthProvider {
     StoredPinUvAuthProvider::new_with_crypto_and_clock(
         JournaledPinUvAuthStorage::new(Core0FlashPinUvAuthStorageClient::new(&FLASH_ENDPOINT)),
+
         unsafe { riscv_crypto::client_pin_crypto() },
         Rp2350RiscvTokenClock,
     )
@@ -197,11 +309,17 @@ fn selected_pin_uv_auth() -> SelectedPinUvAuthProvider {
 
 /// Core1-only crypto owner after clock/reset initialization, with a live core0 Flash pump for persistent configurations.
 fn dispatcher(trng: hal::pac::TRNG) -> ProbeDispatcher {
+
+
+
+
+
     #[allow(unused_mut)]
     let mut entropy = selected_entropy(trng);
     #[allow(unused_mut)]
     let mut records = selected_storage();
     #[cfg(all())]
+
     let private_key_store = unsafe {
         manekey_rp::platform::rp2350::key_store::open(
             Core0FlashStorageClient::<7>::new(&FLASH_ENDPOINT),
@@ -210,6 +328,12 @@ fn dispatcher(trng: hal::pac::TRNG) -> ProbeDispatcher {
         )
     }
     .expect("RP managed keys");
+
+
+
+
+
+
 
     #[cfg(all(
         feature = "riscv-dual-core-bootsel",
@@ -240,14 +364,34 @@ fn dispatcher(trng: hal::pac::TRNG) -> ProbeDispatcher {
 }
 
 fn core1_entry(trng: hal::pac::TRNG) -> ! {
+
+
+
+
+
     let service = DISPATCHER.init(dispatcher(trng));
+
+
+
+
 
     let mut request = [0; TRUSTED_REQUEST_MAX];
     let mut response = [0; TRUSTED_RESPONSE_MAX];
 
+
+
+
+
     loop {
         match ENDPOINT.pump_operation_once(service, &mut request, &mut response) {
             Ok(true) => {
+
+
+
+
+
+
+                 ;
                 hal::arch::sev();
             }
             Ok(false) => hal::arch::wfe(),
@@ -258,6 +402,13 @@ fn core1_entry(trng: hal::pac::TRNG) -> ! {
 
 /// Boot-ROM core1 entry; reclaim only reserved TRNG and startup FIFO, never competing core0 peripherals.
 extern "C" fn riscv_core1_startup() -> ! {
+
+
+
+
+
+
+
     let peripherals = unsafe { hal::pac::Peripherals::steal() };
     let trng = peripherals.TRNG;
     let mut sio = hal::Sio::new(peripherals.SIO);
@@ -336,12 +487,18 @@ fn main() -> ! {
     );
     #[cfg(any(
         feature = "riscv-dual-core-internal-ccid",
-        all(feature = "riscv-dual-core-ml-dsa-fips204-experimental", any())
+        all(
+            feature = "riscv-dual-core-ml-dsa-fips204-experimental",
+            any()
+        )
     ))]
     let uart_pins = (pins.gpio0.into_function(), pins.gpio1.into_function());
     #[cfg(any(
         feature = "riscv-dual-core-internal-ccid",
-        all(feature = "riscv-dual-core-ml-dsa-fips204-experimental", any())
+        all(
+            feature = "riscv-dual-core-ml-dsa-fips204-experimental",
+            any()
+        )
     ))]
     let uart = hal::uart::UartPeripheral::new(pac.UART0, uart_pins, &mut pac.RESETS)
         .enable(
@@ -362,11 +519,24 @@ fn main() -> ! {
         pac.RESETS.reset().modify(|_, w| w.sha256().clear_bit());
         while pac.RESETS.reset_done().read().sha256().bit_is_clear() {}
 
+
         assert!(unsafe { riscv_crypto::sha256_known_answers() });
+
+
+
+
+
     }
     #[cfg(feature = "board-ui-experimental")]
     let _led = pins.gpio25.into_push_pull_output();
     let mut fifo = sio.fifo;
+
+
+
+
+
+
+     ;
     unsafe {
         let stack_start = core::ptr::addr_of_mut!(CORE1_STACK.mem).cast::<usize>();
         spawn_riscv_core1(
@@ -409,6 +579,13 @@ fn main() -> ! {
     #[cfg(not(feature = "riscv-dual-core-internal-ccid"))]
     let mut next_poll_at = timer.get_counter().ticks();
 
+
+
+
+
+
+
+
     #[cfg(all())]
     let mut flash_service = Core0FlashService::with_key_backend(
         RiscvFlashStorage::new(),
@@ -423,6 +600,12 @@ fn main() -> ! {
     let flash_request = FLASH_REQUEST.init([0; CORE0_FLASH_REQUEST_MAX]);
     #[cfg(feature = "riscv-dual-core-flash")]
     let flash_response = FLASH_RESPONSE.init([0; CORE0_FLASH_RESPONSE_MAX]);
+
+
+
+
+
+
 
     #[cfg(feature = "riscv-dual-core-internal-ccid")]
     {
@@ -449,12 +632,22 @@ fn main() -> ! {
         #[cfg(feature = "riscv-dual-core-bootsel")]
         core0_park_for_bootsel_if_requested();
 
+
+
+
+
+
         #[cfg(feature = "riscv-dual-core-flash")]
         pump_core0_flash_service(&mut flash_service, flash_request, flash_response);
 
         if usb_dev.poll(&mut [&mut hid]) {
             let mut report = [0u8; CTAPHID_REPORT_SIZE];
             if let Ok(CTAPHID_REPORT_SIZE) = hid.pull_raw_output(&mut report) {
+
+
+
+
+
                 if let Some(response) = ctaphid.handle_raw(report) {
                     write_response(&mut usb_dev, &mut hid, response);
                 }

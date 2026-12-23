@@ -42,6 +42,8 @@ impl EntropySource for NrfRngEntropy {
     }
 }
 
+
+#[derive(Clone, Copy)]
 /// Requires an initialized active SoftDevice that exclusively owns RNG; do not use a direct RNG driver concurrently.
 pub struct SoftdeviceEntropy {
     sd: &'static Softdevice,

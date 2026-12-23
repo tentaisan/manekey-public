@@ -1,10 +1,13 @@
+// Modified by ManeKey. See the upstream revision and licenses in this package.
 use core::cell::RefCell;
 use core::convert::Infallible;
 use core::future::Future;
 use core::mem::MaybeUninit;
 
 use aligned::{A4, Aligned};
-use bt_hci::{ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci};
+use bt_hci::{
+    ControllerToHostPacket, FromHciBytes, FromHciBytesError, HostToControllerPacket, WriteHci,
+};
 use bt_hci_transport::{PacketToController, ReadHciError};
 use embassy_futures::yield_now;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
@@ -123,7 +126,8 @@ pub(crate) fn read_firmware_patch_line(p_btfw_cb: &mut CybtFwCb, hfd: &mut HexFi
         let num_bytes = p_btfw_cb.p_next_line_start[0];
         p_btfw_cb.p_next_line_start = &p_btfw_cb.p_next_line_start[1..];
 
-        let addr = (p_btfw_cb.p_next_line_start[0] as u16) << 8 | p_btfw_cb.p_next_line_start[1] as u16;
+        let addr =
+            (p_btfw_cb.p_next_line_start[0] as u16) << 8 | p_btfw_cb.p_next_line_start[1] as u16;
         p_btfw_cb.p_next_line_start = &p_btfw_cb.p_next_line_start[2..];
 
         let line_type = p_btfw_cb.p_next_line_start[0];
@@ -133,7 +137,8 @@ pub(crate) fn read_firmware_patch_line(p_btfw_cb: &mut CybtFwCb, hfd: &mut HexFi
             break;
         }
 
-        hfd.p_ds[..num_bytes as usize].copy_from_slice(&p_btfw_cb.p_next_line_start[..num_bytes as usize]);
+        hfd.p_ds[..num_bytes as usize]
+            .copy_from_slice(&p_btfw_cb.p_next_line_start[..num_bytes as usize]);
         p_btfw_cb.p_next_line_start = &p_btfw_cb.p_next_line_start[num_bytes as usize..];
 
         match line_type {
@@ -177,10 +182,18 @@ async fn bt_toggle_intr(bus: &mut impl Bus) {
 }
 
 impl<'a> BtRunner<'a> {
-    pub(crate) async fn init_bluetooth(&mut self, bus: &mut impl Bus, firmware: &[u8], buf: &mut Aligned<A4, [u8]>) {
+    pub(crate) async fn init_bluetooth(
+        &mut self,
+        bus: &mut impl Bus,
+        firmware: &[u8],
+        buf: &mut Aligned<A4, [u8]>,
+    ) {
         trace!("init_bluetooth");
-        bus.bp_write32(CHIP.bluetooth_base_address + BT2WLAN_PWRUP_ADDR, BT2WLAN_PWRUP_WAKE)
-            .await;
+        bus.bp_write32(
+            CHIP.bluetooth_base_address + BT2WLAN_PWRUP_ADDR,
+            BT2WLAN_PWRUP_WAKE,
+        )
+        .await;
         Timer::after(Duration::from_millis(2)).await;
         self.upload_bluetooth_firmware(bus, firmware, buf).await;
         self.wait_bt_ready(bus).await;
@@ -341,10 +354,14 @@ impl<'a> BtRunner<'a> {
         self.addr = bus.bp_read32(WLAN_RAM_BASE_REG_ADDR).await;
         assert!(self.addr != 0);
         trace!("wlan_ram_base_addr = {:08x}", self.addr);
-        bus.bp_write32(self.addr + BTSDIO_OFFSET_HOST2BT_IN, 0).await;
-        bus.bp_write32(self.addr + BTSDIO_OFFSET_HOST2BT_OUT, 0).await;
-        bus.bp_write32(self.addr + BTSDIO_OFFSET_BT2HOST_IN, 0).await;
-        bus.bp_write32(self.addr + BTSDIO_OFFSET_BT2HOST_OUT, 0).await;
+        bus.bp_write32(self.addr + BTSDIO_OFFSET_HOST2BT_IN, 0)
+            .await;
+        bus.bp_write32(self.addr + BTSDIO_OFFSET_HOST2BT_OUT, 0)
+            .await;
+        bus.bp_write32(self.addr + BTSDIO_OFFSET_BT2HOST_IN, 0)
+            .await;
+        bus.bp_write32(self.addr + BTSDIO_OFFSET_BT2HOST_OUT, 0)
+            .await;
     }
 
     async fn bt_bus_request(&mut self, bus: &mut impl Bus) {
@@ -401,7 +418,8 @@ impl<'a> BtRunner<'a> {
             let addr = self.addr + BTSDIO_OFFSET_HOST_WRITE_BUF + self.h2b_write_pointer;
             let _ = bus.bp_write(addr, payload, buf).await;
         }
-        self.h2b_write_pointer = (self.h2b_write_pointer + payload.len() as u32) % BTSDIO_FWBUF_SIZE;
+        self.h2b_write_pointer =
+            (self.h2b_write_pointer + payload.len() as u32) % BTSDIO_FWBUF_SIZE;
 
         // Update pointer.
         bus.bp_write32(self.addr + BTSDIO_OFFSET_HOST2BT_IN, self.h2b_write_pointer)
@@ -413,7 +431,9 @@ impl<'a> BtRunner<'a> {
     }
 
     async fn bt_has_work(&mut self, bus: &mut impl Bus) -> bool {
-        let int_status = bus.bp_read32(CHIP.sdiod_core_base_address + SDIO_INT_STATUS).await;
+        let int_status = bus
+            .bp_read32(CHIP.sdiod_core_base_address + SDIO_INT_STATUS)
+            .await;
         if int_status & I_HMB_FC_CHANGE != 0 {
             bus.bp_write32(
                 CHIP.sdiod_core_base_address + SDIO_INT_STATUS,
@@ -430,7 +450,8 @@ impl<'a> BtRunner<'a> {
             loop {
                 // Check if we have data.
                 let write_pointer = bus.bp_read32(self.addr + BTSDIO_OFFSET_BT2HOST_IN).await;
-                let available = write_pointer.wrapping_sub(self.b2h_read_pointer) % BTSDIO_FWBUF_SIZE;
+                let available =
+                    write_pointer.wrapping_sub(self.b2h_read_pointer) % BTSDIO_FWBUF_SIZE;
                 if available == 0 {
                     break;
                 }
@@ -466,7 +487,8 @@ impl<'a> BtRunner<'a> {
                     let addr = self.addr + BTSDIO_OFFSET_HOST_READ_BUF + self.b2h_read_pointer;
                     let _ = bus.bp_read(addr, payload, buf).await;
                 }
-                self.b2h_read_pointer = (self.b2h_read_pointer + payload.len() as u32) % BTSDIO_FWBUF_SIZE;
+                self.b2h_read_pointer =
+                    (self.b2h_read_pointer + payload.len() as u32) % BTSDIO_FWBUF_SIZE;
                 bus.bp_write32(self.addr + BTSDIO_OFFSET_BT2HOST_OUT, self.b2h_read_pointer)
                     .await;
 
@@ -521,7 +543,10 @@ impl From<FromHciBytesError> for Error {
 }
 
 impl<'d> bt_hci::transport::Transport for BtDriver<'d> {
-    fn read<'a>(&self, rx: &'a mut [u8]) -> impl Future<Output = Result<ControllerToHostPacket<'a>, Self::Error>> {
+    fn read<'a>(
+        &self,
+        rx: &'a mut [u8],
+    ) -> impl Future<Output = Result<ControllerToHostPacket<'a>, Self::Error>> {
         async {
             let ch = &mut *self.rx.borrow_mut();
             let buf = ch.receive().await;
@@ -537,7 +562,10 @@ impl<'d> bt_hci::transport::Transport for BtDriver<'d> {
     }
 
     /// Write a complete HCI packet from the tx buffer
-    fn write<T: HostToControllerPacket>(&self, val: &T) -> impl Future<Output = Result<(), Self::Error>> {
+    fn write<T: HostToControllerPacket>(
+        &self,
+        val: &T,
+    ) -> impl Future<Output = Result<(), Self::Error>> {
         use bt_hci::transport::WithIndicator;
 
         async {
@@ -563,7 +591,9 @@ impl From<ReadHciError<Infallible>> for Error {
             ReadHciError::InvalidValue => Error::Io(ErrorKind::InvalidData),
             ReadHciError::BufferTooSmall => Error::Io(ErrorKind::InvalidInput),
             ReadHciError::Read(e) => match e {
-                embedded_io_async::ReadExactError::UnexpectedEof => Error::Io(ErrorKind::BrokenPipe),
+                embedded_io_async::ReadExactError::UnexpectedEof => {
+                    Error::Io(ErrorKind::BrokenPipe)
+                }
                 embedded_io_async::ReadExactError::Other(_) => unreachable!(),
             },
         }
@@ -586,7 +616,10 @@ impl<'d> bt_hci_transport::Transport for BtDriver<'d> {
         }
     }
 
-    fn write<P: PacketToController>(&self, tx: &P) -> impl Future<Output = Result<(), Self::Error>> {
+    fn write<P: PacketToController>(
+        &self,
+        tx: &P,
+    ) -> impl Future<Output = Result<(), Self::Error>> {
         async {
             let ch = &mut *self.tx.borrow_mut();
             let mut buf = ch.send().await;

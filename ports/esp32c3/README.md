@@ -48,3 +48,9 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+The 3AP profile combines BLE FIDO with PIV and OpenPGP Card over Internal
+UART. Select the existing-media Direct or Task build and pair it with
+`partitions-3ap.csv`.

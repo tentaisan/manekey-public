@@ -9,5 +9,5 @@ rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Tmemory.x"]
 target = "thumbv6m-none-eabi"
 
 [env]
-DEFMT_LOG = "debug"
+DEFMT_LOG = "debug,cyw43=info,trouble_host=info"
 EMBASSY_EXECUTOR_TASK_ARENA_SIZE = "8192"

@@ -1,3 +1,5 @@
+
+
 use heapless::Deque;
 
 #[repr(C)]
@@ -27,6 +29,8 @@ impl<const CAPACITY: usize> CopyPacket<CAPACITY> {
         self.data.get(..self.len as usize)
     }
 }
+
+
 
 /// Bounded copy queues; callers enforce isolation and exclusive access.
 /// Reset does not erase packet bytes. Generation is not authentication.
@@ -79,6 +83,13 @@ impl<const CAPACITY: usize, const RX: usize, const TX: usize> CopyLinkSlots<CAPA
             return None;
         }
         self.rx.pop_front()
+    }
+
+    pub fn peek_received(&self, generation: u32) -> Option<&CopyPacket<CAPACITY>> {
+        if generation != self.generation {
+            return None;
+        }
+        self.rx.front()
     }
     pub fn send(&mut self, generation: u32, packet: CopyPacket<CAPACITY>) -> bool {
         generation == self.generation

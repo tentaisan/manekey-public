@@ -2,6 +2,7 @@
 
 use super::PresenceStatus;
 
+
 /// Request-scoped confirmation; the caller supplies a trusted UI and monotonic ticks.
 /// Request identifiers are not authentication secrets.
 pub struct ManualPresenceState {
@@ -13,13 +14,19 @@ pub struct ManualPresenceState {
 
 impl ManualPresenceState {
     pub const fn new(timeout: u64) -> Self {
+        Self::with_generation(timeout, 0)
+    }
+
+
+    pub const fn with_generation(timeout: u64, generation: u64) -> Self {
         Self {
-            generation: 0,
+            generation,
             started: 0,
             timeout,
             status: PresenceStatus::TimedOut,
         }
     }
+
 
     pub fn begin_wait(&mut self, now: u64) -> Option<u64> {
         self.status = PresenceStatus::TimedOut;
@@ -29,9 +36,11 @@ impl ManualPresenceState {
         Some(self.generation)
     }
 
+
     pub fn pending_request(&mut self, now: u64) -> Option<u64> {
         (self.poll(now) == PresenceStatus::Pending).then_some(self.generation)
     }
+
 
     pub fn confirm(&mut self, request: u64, now: u64) -> bool {
         if self.poll(now) != PresenceStatus::Pending || request != self.generation {

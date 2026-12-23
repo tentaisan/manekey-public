@@ -35,6 +35,21 @@ features = ["platform-cortex-m", "executor-thread"]
 path = "../.."
 default-features = false
 
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
 [dependencies.nrf-softdevice]
 version = "0.1"
 features = ["nrf52840", "s140", "ble-peripheral", "ble-gatt-server"]
@@ -45,8 +60,21 @@ default-features = false
 features = ["ml-dsa-44"]
 optional = true
 
+[build-dependencies]
+sha2 = "0.11"
+
 [features]
 default = []
+openpgp-link-probe = ["dep:manekey-platform-support", "dep:manekey-mbedtls-rsa", "dep:embedded-alloc", "manekey-platform-support/openpgp-only", "manekey/object-snapshot-heap"]
+openpgp-softdevice-entropy-link-probe = ["openpgp-link-probe"]
+nrf-object-media-experimental = ["nrf-flash-storage", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+nrf-composite-ecc-existing-experimental = ["nrf-object-media-experimental", "client-pin-volatile", "manekey-platform-support/composite-media", "manekey-platform-support/openpgp-ecc-media", "manekey/object-snapshot-heap", "manekey/card-external-sha256"]
+nrf-composite-existing-experimental = ["nrf-composite-ecc-existing-experimental", "dep:manekey-mbedtls-rsa"]
+openpgp-softdevice-media-link-probe = ["openpgp-softdevice-entropy-link-probe", "nrf-object-media-experimental"]
+openpgp-usb-ingress-type-probe = ["openpgp-softdevice-media-link-probe", "nrf-internal-uart"]
+composite-usb-ingress-type-probe = ["openpgp-usb-ingress-type-probe", "manekey-platform-support/composite"]
+composite-usb-poll-link-probe = ["composite-usb-ingress-type-probe", "nrf-multi-transport"]
+composite-existing-link-probe = ["composite-usb-poll-link-probe", "nrf-composite-existing-experimental"]
 nrf-dual-task = []
 nrf-internal-uart = ["nrf-usb-ccid"]
 nrf-usb-ccid = []
@@ -54,11 +82,34 @@ nrf-mpu-product = ["client-pin-flash-storage", "nrf-usb-full-ram", "nrf-internal
 nrf-ble-mpu-product = ["nrf-multi-transport", "nrf-ccid-experimental", "nrf-internal-uart", "ble-bonded-only", "manekey/arm-m-thread-once"]
 nrf-multi-transport = ["client-pin-flash-storage", "ble-security"]
 nrf-ccid-experimental = ["nrf-multi-transport"]
+nrf-ble-gate-type-probe = ["nrf-ccid-experimental"]
+nrf-3ap-ble-type-probe = ["nrf-ble-gate-type-probe", "composite-usb-ingress-type-probe"]
+nrf-3ap-mpu-core = ["nrf-ble-mpu-product", "manekey/arm-m-frontend", "dep:embedded-alloc"]
+nrf-3ap-mpu-layout-probe = ["nrf-3ap-mpu-core", "nrf-composite-existing-experimental"]
+nrf-3ap-mpu-ecc-trial = ["nrf-3ap-mpu-core", "nrf-composite-ecc-existing-experimental", "nrf-flash-managed-keys", "manekey/managed-key-heap-page", "manekey/pin-journal-transient-heap"]
+nrf-3ap-task-experimental = ["nrf-multi-transport", "nrf-ccid-experimental", "nrf-dual-task", "nrf-internal-uart", "nrf-flash-managed-keys", "ble-bonded-only", "nrf-composite-ecc-existing-experimental", "dep:embedded-alloc", "manekey/managed-key-heap-page", "manekey/pin-journal-transient-heap"]
+nrf-3ap-direct-trial = ["nrf-multi-transport", "nrf-ccid-experimental", "nrf-internal-uart", "nrf-flash-managed-keys", "ble-bonded-only", "nrf-composite-ecc-existing-experimental", "dep:embedded-alloc", "manekey/managed-key-heap-page", "manekey/pin-journal-transient-heap"]
+nrf-3ap-direct-mldsa-heap-trial = ["nrf-3ap-direct-trial", "experimental-ml-dsa-mldsa-native", "manekey/experimental-ml-dsa-native-heap-scratch"]
+nrf-3ap-setup-experimental = ["nrf-3ap-task-experimental", "manekey-platform-support/composite-batch-maintenance"]
+nrf-3ap-hardware-trial = ["nrf-3ap-task-experimental"]
+nrf-3ap-mldsa-heap-trial = ["nrf-3ap-hardware-trial", "experimental-ml-dsa-mldsa-native", "manekey/experimental-ml-dsa-native-heap-scratch"]
+nrf-3ap-rsa-link-probe = ["nrf-3ap-hardware-trial", "nrf-composite-existing-experimental"]
+nrf-3ap-rsa-provider = ["nrf-composite-existing-experimental"]
+nrf-cc310-rsa-keygen = ["nrf-3ap-rsa-provider", "manekey-mbedtls-rsa/experimental-external-keygen", "manekey-mbedtls-rsa/limit-rsa-2048"]
+nrf-3ap-rsa-hardware-trial = ["nrf-3ap-hardware-trial", "nrf-3ap-rsa-provider"]
+nrf-3ap-cc310-rsa-keygen-trial = ["nrf-3ap-rsa-hardware-trial", "nrf-cc310-rsa-keygen"]
+nrf-3ap-direct-cc310-rsa-trial = ["nrf-3ap-direct-mldsa-heap-trial", "nrf-cc310-rsa-keygen"]
+nrf-3ap-product = []
+nrf-3ap-task-product = ["nrf-3ap-product", "nrf-3ap-cc310-rsa-keygen-trial", "nrf-3ap-mldsa-heap-trial"]
+nrf-3ap-direct-product = ["nrf-3ap-product", "nrf-3ap-direct-cc310-rsa-trial"]
+nrf-3ap-mpu-product = ["nrf-3ap-product", "nrf-3ap-mpu-ecc-trial"]
+nrf-3ap-setup-product = ["nrf-3ap-product", "nrf-3ap-hardware-trial", "nrf-3ap-setup-experimental"]
 nrf-flash-storage = []
 nrf-flash-managed-keys = ["client-pin-flash-storage"]
 nrf-flash-managed-key-setup = ["nrf-flash-managed-keys"]
 nrf-cryptocell-sha256 = []
 nrf-cryptocell-p256 = []
+nrf-cryptocell-rsa-probe = []
 client-pin-volatile = ["nrf-cryptocell-sha256"]
 client-pin-flash-storage = ["client-pin-volatile", "nrf-flash-storage"]
 hmac-secret = ["client-pin-volatile", "manekey/hmac-secret"]

@@ -5,6 +5,10 @@
  * Modified for Hazard3 PAC, critical-section state and machine IRQ routing.
  */
 
+
+
+
+
 use core::cell::{Cell, RefCell};
 use core::task::Waker;
 
@@ -24,6 +28,7 @@ embassy_time_driver::time_driver_impl!(static DRIVER: RiscvTimerDriver = RiscvTi
 });
 
 fn timer() -> &'static hal::pac::timer0::RegisterBlock {
+
     unsafe { &*hal::pac::TIMER0::ptr() }
 }
 
@@ -57,6 +62,9 @@ impl RiscvTimerDriver {
         self.timestamp.borrow(cs).set(timestamp);
 
         if timestamp == u64::MAX {
+
+
+
             return true;
         }
 
@@ -65,6 +73,8 @@ impl RiscvTimerDriver {
             .write(|w| unsafe { w.bits(timestamp as u32) });
 
         if timestamp <= self.now() {
+
+
             timer().armed().write(|w| unsafe { w.bits(1) });
             self.timestamp.borrow(cs).set(u64::MAX);
             false
@@ -80,6 +90,7 @@ impl RiscvTimerDriver {
             if timestamp <= self.now() {
                 self.trigger_alarm(cs);
             } else {
+
                 timer()
                     .alarm0()
                     .write(|w| unsafe { w.bits(timestamp as u32) });
@@ -103,18 +114,29 @@ impl RiscvTimerDriver {
     }
 }
 
+
+
+
+
+
+
 /// # Safety
 /// Call once after TIMER0 is initialized at 1 MHz; exclusively own alarm 0 and its machine IRQ.
 /// This enables machine interrupts; queued wakers must be valid in the executing privilege mode.
 pub unsafe fn init() {
     critical_section::with(|cs| DRIVER.timestamp.borrow(cs).set(u64::MAX));
     timer().intr().write(|w| unsafe { w.bits(1) });
-    timer().inte().write(|w| unsafe { w.bits(1) });
+    timer().inte().modify(|r, w| unsafe { w.bits(r.bits() | 1) });
     unsafe {
         hal::arch::interrupt_unmask(hal::pac::Interrupt::TIMER0_IRQ_0);
         hal::arch::interrupt_enable();
     }
 }
+
+
+
+
+
 
 /// Service only a verified TIMER0 IRQ 0 with wakers valid in the caller's privilege mode.
 pub fn handle_timer0_irq() {

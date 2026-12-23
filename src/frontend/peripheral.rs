@@ -1,9 +1,12 @@
+
+
 use crate::{
     ctaphid::trusted::{TRUSTED_REQUEST_MAX, TRUSTED_RESPONSE_MAX, TrustedBackend},
     frontend::{
         ble::BleFidoIngressFrontend,
-        ccid::{CCID_RESPONSE_MAX, CcidFrontend},
+        ccid::{CCID_RESPONSE_MAX, CcidApduHandler, CcidFrontend},
         ctaphid::CtaphidReportFrontend,
+        fido_apdu::FidoApduFrontend,
         ingress::{IngressArbiter, IngressId, IngressKind},
         internal::{InterconnectCtap2Frontend, InterconnectCtap2Outcome},
     },
@@ -51,12 +54,511 @@ pub trait PeripheralLink {
     }
 }
 
+
+pub struct BleOnlyPeripheralFrontend<B: TrustedBackend, const P: usize, const F: usize> {
+    arbiter: IngressArbiter<B>,
+    ble: BleFidoIngressFrontend,
+    sink: BleFidoFragmentQueue<F, P>,
+    generation: u32,
+    poll: u32,
+    offset: usize,
+    packet: CopyPacket<64>,
+}
+
+impl<B: TrustedBackend, const P: usize, const F: usize> BleOnlyPeripheralFrontend<B, P, F> {
+    pub const fn new(backend: B) -> Self {
+        Self {
+            arbiter: IngressArbiter::new(backend),
+            ble: BleFidoIngressFrontend::new(P, IngressId::new(IngressKind::Ble, 0)),
+            sink: BleFidoFragmentQueue::new(),
+            generation: 0,
+            poll: 0,
+            offset: 0,
+            packet: CopyPacket::empty(),
+        }
+    }
+
+    pub fn ble_settled(&self) -> bool {
+        !self
+            .arbiter
+            .is_owned_by(IngressId::new(IngressKind::Ble, 0))
+    }
+
+    pub fn step(&mut self, link: &mut impl PeripheralLink) {
+        let now = link.now_ms();
+        let generation = link.generation(PeripheralEndpoint::Ble);
+        if generation != self.generation {
+            self.ble.bind(&mut self.arbiter).on_disconnect();
+            self.sink.clear();
+            self.offset = 0;
+            self.generation = generation;
+        }
+        if self.sink.fragments().count() == 0 {
+            let _ = self
+                .ble
+                .bind(&mut self.arbiter)
+                .settle_disconnected_backend();
+            if link.receive(PeripheralEndpoint::Ble, generation, &mut self.packet) {
+                if let Some(bytes) = self.packet.bytes() {
+                    let _ = self
+                        .ble
+                        .bind(&mut self.arbiter)
+                        .handle_control_point_write::<P>(bytes, &mut self.sink);
+                }
+            } else if now.wrapping_sub(self.poll) >= 100 {
+                let _ = self
+                    .ble
+                    .bind(&mut self.arbiter)
+                    .poll_status::<P>(&mut self.sink);
+                self.poll = now;
+            }
+        }
+        if let Some(bytes) = self.sink.fragments().nth(self.offset) {
+            self.packet = CopyPacket::from_slice(bytes).unwrap();
+            if link.send(PeripheralEndpoint::Ble, generation, &self.packet) {
+                self.offset += 1;
+            }
+        }
+        if self.offset != 0 && self.offset == self.sink.fragments().count() {
+            self.offset = 0;
+            self.sink.clear();
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 /// Cooperative frontend over a shared arbiter; platform adapters own IRQ/DMA isolation.
 /// BLE_PACKET must fit the 64-byte link packet and satisfy BLE framing limits.
 pub struct PeripheralFrontend<
     B: TrustedBackend,
     const BLE_PACKET: usize,
     const BLE_FRAGMENTS: usize,
+    A = FidoApduFrontend,
 > {
     arbiter: IngressArbiter<B>,
     internal: InterconnectCtap2Frontend<{ TRUSTED_REQUEST_MAX + 32 }>,
@@ -64,8 +566,9 @@ pub struct PeripheralFrontend<
     hid: CtaphidReportFrontend,
     hid_generation: u32,
     hid_poll: u32,
-    ccid: CcidFrontend,
+    ccid: CcidFrontend<A>,
     ccid_request: CcidBulkAssembler<{ TRUSTED_REQUEST_MAX + 32 }>,
+    ccid_partial_abort: Option<(u8, u8)>,
     ccid_response: [u8; CCID_RESPONSE_MAX],
     ccid_generation: u32,
     ccid_poll: u32,
@@ -80,6 +583,14 @@ pub struct PeripheralFrontend<
 }
 impl<B: TrustedBackend, const P: usize, const F: usize> PeripheralFrontend<B, P, F> {
     pub const fn new(backend: B) -> Self {
+        Self::with_apdu(backend, FidoApduFrontend::new_ccid(0))
+    }
+}
+impl<B: TrustedBackend, const P: usize, const F: usize, A> PeripheralFrontend<B, P, F, A>
+where
+    A: CcidApduHandler<IngressArbiter<B>>,
+{
+    pub const fn with_apdu(backend: B, apdu: A) -> Self {
         Self {
             arbiter: IngressArbiter::new(backend),
             internal: InterconnectCtap2Frontend::new(0),
@@ -87,8 +598,9 @@ impl<B: TrustedBackend, const P: usize, const F: usize> PeripheralFrontend<B, P,
             hid: CtaphidReportFrontend::new(),
             hid_generation: 0,
             hid_poll: 0,
-            ccid: CcidFrontend::new(0),
+            ccid: CcidFrontend::with_apdu(apdu),
             ccid_request: CcidBulkAssembler::new(),
+            ccid_partial_abort: None,
             ccid_response: [0; CCID_RESPONSE_MAX],
             ccid_generation: 0,
             ccid_poll: 0,
@@ -178,19 +690,31 @@ impl<B: TrustedBackend, const P: usize, const F: usize> PeripheralFrontend<B, P,
         if generation != self.ccid_generation {
             self.ccid.disconnect(&mut self.arbiter);
             self.ccid_request.reset();
+            self.ccid_partial_abort = None;
             self.ccid_pending = 0;
             self.ccid_offset = 0;
             self.ccid_generation = generation;
         }
         if let Some((slot, sequence)) = link.take_ccid_abort() {
-            self.ccid.begin_abort(&mut self.arbiter, slot, sequence);
-            self.ccid_pending = 0;
-            self.ccid_offset = 0;
-            self.ccid_request.reset();
+            if self.ccid.begin_abort(&mut self.arbiter, slot, sequence) {
+                self.ccid_request
+                    .discard_incomplete_for_abort(slot, sequence);
+                self.ccid_partial_abort = Some((slot, sequence));
+                self.ccid_pending = 0;
+                self.ccid_offset = 0;
+            }
         }
         if self.ccid_pending == 0 {
             if link.receive(PeripheralEndpoint::Ccid, generation, &mut self.packet) {
                 if let Some(bytes) = self.packet.bytes() {
+                    if let Some((slot, sequence)) = self.ccid_partial_abort {
+                        if CcidBulkAssembler::<{ TRUSTED_REQUEST_MAX + 32 }>::is_abort_packet(
+                            bytes, slot, sequence,
+                        ) {
+                            self.ccid_request.reset();
+                            self.ccid_partial_abort = None;
+                        }
+                    }
                     match self.ccid_request.push(bytes) {
                         Ok(Some(message)) => {
                             self.ccid_pending = self
@@ -201,7 +725,12 @@ impl<B: TrustedBackend, const P: usize, const F: usize> PeripheralFrontend<B, P,
                             self.ccid_offset = 0;
                         }
                         Err(_) => self.ccid_request.reset(),
-                        _ => {}
+                        _ => {
+                            if let Some((slot, sequence)) = self.ccid_partial_abort {
+                                self.ccid_request
+                                    .discard_incomplete_for_abort(slot, sequence);
+                            }
+                        }
                     }
                 }
             } else if now.wrapping_sub(self.ccid_poll) >= 100 {

@@ -32,6 +32,10 @@ up-always-present = []
 pmp-baremetal = ["manekey/riscv-pmp-event-mailbox"]
 pmp-internal-uart-runtime = ["pmp-baremetal", "pmp-persistent-pin"]
 pmp-internal-uart-fido = ["pmp-internal-uart-runtime"]
+pmp-ap-media = ["pmp-internal-uart-runtime", "flash-managed-keys", "dep:esp-alloc", "esp-alloc/esp32c6", "dep:manekey-platform-support", "manekey-platform-support/object-media", "manekey-platform-support/piv-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-media", "manekey/object-mailbox"]
+pmp-ap-rsa-hw = ["pmp-ap-media", "dep:manekey-mbedtls-rsa", "manekey-mbedtls-rsa/experimental-external-modexp", "manekey-mbedtls-rsa/limit-rsa-2048", "dep:zeroize", "esp32c6-rsa-v3"]
+pmp-three-app = ["pmp-ap-rsa-hw", "pmp-internal-uart-ml-dsa-fips204"]
+c5-pmp-ap = []
 ml-dsa-fips204-backend = ["manekey/trusted-boundary-ml-dsa-fips204-experimental"]
 experimental-ml-dsa-fips204 = ["client-pin-flash", "ml-dsa-fips204-backend"]
 ml-dsa-mldsa-native-backend = ["manekey/trusted-boundary-ml-dsa-mldsa-native-experimental"]
@@ -41,6 +45,17 @@ pmp-internal-uart-ml-dsa-mldsa-native = ["pmp-internal-uart-fido", "ml-dsa-mldsa
 ml-dsa-integrated-layout = ["experimental-ml-dsa-fips204"]
 ml-dsa-native-integrated-layout = ["experimental-ml-dsa-mldsa-native"]
 ml-dsa-dual-task-experimental = ["ble-dual-task", "ml-dsa-integrated-layout"]
+ap-object-media = ["ble-security", "dep:manekey-platform-support", "manekey-platform-support/object-media"]
+ap-piv-media = ["ap-object-media", "manekey-platform-support/piv-media", "manekey-platform-support/object-snapshot-heap"]
+ap-openpgp-ecc-media = ["ap-object-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap"]
+ap-ecc-composite = ["ap-piv-media", "ap-openpgp-ecc-media", "manekey-platform-support/composite-media", "manekey/object-mailbox"]
+ap-uart-ccid = ["ap-ecc-composite", "internal-uart", "flash-managed-keys"]
+ap-three-app-base = ["ap-uart-ccid", "manekey-platform-support/object-snapshot-compact-experimental"]
+ap-rsa-mbedtls-base = ["ap-ecc-composite", "dep:manekey-mbedtls-rsa"]
+ap-rsa-hw-base = ["ap-rsa-mbedtls-base", "manekey-mbedtls-rsa/experimental-external-modexp", "manekey-mbedtls-rsa/limit-rsa-2048", "dep:zeroize", "esp32c6-rsa-v3"]
+ap-three-app-setup = ["ap-ecc-composite", "dep:zeroize", "manekey-platform-support/object-snapshot-compact-experimental", "manekey-platform-support/composite-batch-maintenance"]
+c6-setup = ["ap-three-app-setup"]
+esp32c6-rsa-v3 = []
 
 [dependencies]
 embedded-storage = "0.3"
@@ -131,6 +146,21 @@ optional = true
 path = "../.."
 default-features = false
 features = ["riscv-ecall-backend"]
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../../crates/crypto/mbedtls-rsa"
+default-features = false
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
 
 [dependencies.static_cell]
 version = "2"
@@ -230,3 +260,8 @@ path = "src/bin/products/esp32c6_pmp_internal_uart_fido.rs"
 required-features = ["pmp-internal-uart-runtime"]
 
 [workspace]
+
+[[bin]]
+name = "esp32c6_3ap_setup"
+path = "src/bin/products/esp32c6_3ap_setup.rs"
+required-features = ["c6-setup"]

@@ -1,0 +1,60 @@
+--- a/library/bignum.c
++++ b/library/bignum.c
+@@ -1620,9 +1620,12 @@
+  * Warning! If the parameter E_public has MBEDTLS_MPI_IS_PUBLIC as its value,
+  * this function is not constant time with respect to the exponent (parameter E).
+  */
++#include "experimental-progress.h"
++
+ static int mbedtls_mpi_exp_mod_optionally_safe(mbedtls_mpi *X, const mbedtls_mpi *A,
+                                                const mbedtls_mpi *E, int E_public,
+-                                               const mbedtls_mpi *N, mbedtls_mpi *prec_RR)
++                                               const mbedtls_mpi *N, mbedtls_mpi *prec_RR,
++                                               int (*progress)(void *), void *progress_ctx)
+ {
+     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+ 
+@@ -1707,6 +1710,15 @@
+         mbedtls_mpi_core_to_mont_rep(X->p, X->p, N->p, N->n, mm, RR.p, T);
+         if (E_public == MBEDTLS_MPI_IS_PUBLIC) {
+             mbedtls_mpi_core_exp_mod_unsafe(X->p, X->p, N->p, N->n, E->p, E->n, RR.p, T);
++        } else if (progress != NULL) {
++            if (manekey_mpi_core_exp_mod_progress(X->p, X->p, N->p, N->n,
++                                                   E->p, E->n, RR.p, T,
++                                                   progress, progress_ctx) != 0) {
++                mbedtls_platform_zeroize(X->p, X->n * sizeof(*X->p));
++                X->s = 1;
++                ret = MANEKEY_MPI_ERR_CANCELLED;
++                goto cleanup;
++            }
+         } else {
+             mbedtls_mpi_core_exp_mod(X->p, X->p, N->p, N->n, E->p, E->n, RR.p, T);
+         }
+@@ -1738,14 +1750,25 @@
+                         const mbedtls_mpi *E, const mbedtls_mpi *N,
+                         mbedtls_mpi *prec_RR)
+ {
+-    return mbedtls_mpi_exp_mod_optionally_safe(X, A, E, MBEDTLS_MPI_IS_SECRET, N, prec_RR);
++    return mbedtls_mpi_exp_mod_optionally_safe(X, A, E, MBEDTLS_MPI_IS_SECRET, N, prec_RR,
++                                               NULL, NULL);
++}
++
++int mbedtls_mpi_exp_mod_progress(mbedtls_mpi *X, const mbedtls_mpi *A,
++                                 const mbedtls_mpi *E, const mbedtls_mpi *N,
++                                 mbedtls_mpi *prec_RR,
++                                 int (*progress)(void *), void *progress_ctx)
++{
++    return mbedtls_mpi_exp_mod_optionally_safe(X, A, E, MBEDTLS_MPI_IS_SECRET, N, prec_RR,
++                                               progress, progress_ctx);
+ }
+ 
+ int mbedtls_mpi_exp_mod_unsafe(mbedtls_mpi *X, const mbedtls_mpi *A,
+                                const mbedtls_mpi *E, const mbedtls_mpi *N,
+                                mbedtls_mpi *prec_RR)
+ {
+-    return mbedtls_mpi_exp_mod_optionally_safe(X, A, E, MBEDTLS_MPI_IS_PUBLIC, N, prec_RR);
++    return mbedtls_mpi_exp_mod_optionally_safe(X, A, E, MBEDTLS_MPI_IS_PUBLIC, N, prec_RR,
++                                               NULL, NULL);
+ }
+ 
+ /* Constant-time GCD and/or modinv with odd modulus and A <= N */

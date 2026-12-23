@@ -1,0 +1,23 @@
+[package]
+name = "manekey-openssl-crypto"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[dependencies]
+openssl = "=0.10.81"
+
+[dependencies.manekey]
+path = "../../.."
+default-features = false
+features = ["std", "portable-signatures"]
+
+[dependencies.zeroize]
+version = "1"
+features = ["alloc"]

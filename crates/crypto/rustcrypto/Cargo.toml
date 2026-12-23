@@ -1,0 +1,76 @@
+[package]
+name = "manekey-rustcrypto"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+default = []
+extended-signatures = ["manekey/portable-signatures"]
+p384 = ["dep:p384"]
+piv-p384 = ["p384", "manekey/piv-p384-experimental"]
+rsa-experimental = ["dep:rsa", "dep:sha2", "dep:chacha20"]
+critical-section-atomics = ["manekey/critical-section-atomics", "dep:spin", "spin/portable_atomic"]
+exchange = ["dep:x25519-dalek", "dep:ml-kem", "dep:aes-gcm"]
+
+[dependencies.spin]
+version = "0.9"
+default-features = false
+optional = true
+
+[dependencies.manekey]
+path = "../../.."
+default-features = false
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+features = ["alloc"]
+
+[dependencies.p384]
+version = "=0.14.0"
+default-features = false
+features = ["ecdsa", "ecdh"]
+optional = true
+
+[dependencies.rsa]
+version = "=0.9.10"
+default-features = false
+features = ["sha2", "hazmat"]
+optional = true
+
+[dependencies.sha2]
+version = "0.10"
+default-features = false
+features = ["oid"]
+optional = true
+
+[dependencies.chacha20]
+version = "=0.10.2"
+default-features = false
+features = ["rng", "zeroize"]
+optional = true
+
+[dependencies.x25519-dalek]
+version = "=3.0.0"
+default-features = false
+features = ["static_secrets", "zeroize"]
+optional = true
+
+[dependencies.ml-kem]
+version = "=0.3.2"
+default-features = false
+features = ["zeroize", "pkcs8", "alloc"]
+optional = true
+
+[dependencies.aes-gcm]
+version = "=0.10.3"
+default-features = false
+features = ["aes"]
+optional = true

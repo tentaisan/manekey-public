@@ -1,0 +1,162 @@
+[package]
+name = "manekey-ch32x035"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[workspace]
+
+[features]
+page-512 = ["manekey?/storage-page-512"]
+atecc-entropy = ["dep:manekey", "dep:manekey-atecc608", "dep:manekey-atecc608-i2c", "dep:zeroize"]
+fido = ["atecc-entropy", "manekey/ctap2-no-client-pin", "manekey-platform-support/object-media"]
+fido-record-keys = ["fido"]
+fido-current-storage = ["fido", "manekey/storage-current-only"]
+fido-limited = ["fido", "manekey/ctap2-no-resident-key", "manekey/ctap2-no-credential-management", "manekey/ctap1-disabled"]
+usb-bus = ["dep:usb-device", "dep:portable-atomic"]
+usb-probe = ["usb-bus", "dep:usbd-hid"]
+usb-fido = ["usb-probe", "fido-record-keys", "manekey/usb-device-transport"]
+fido-card-media = ["usb-fido", "fido-current-storage", "fido-limited", "page-512"]
+card-ccid = ["atecc-entropy", "usb-bus", "dep:embedded-alloc", "manekey/usb-device-transport", "manekey/object-snapshot-no-large-stack", "manekey/object-snapshot-prepare-inline", "manekey/object-snapshot-wrapped-owned-load-experimental", "manekey-platform-support/boxed-ap-owner", "manekey-platform-support/object-snapshot-heap"]
+card-piv = ["card-ccid", "manekey-platform-support/piv-media", "manekey-platform-support/compose-piv"]
+card-openpgp = ["card-ccid", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/compose-openpgp"]
+card-setup = ["card-ccid", "manekey-platform-support/maintenance-polling-usb", "usb-device/control-buffer-256"]
+card-compact = ["card-ccid", "manekey/p256-compact-card-provider"]
+usb-task = ["dep:embassy-executor", "dep:embassy-futures", "dep:static_cell"]
+fido-task = ["fido-card-media", "usb-task"]
+card-task = ["card-compact", "usb-task"]
+pmp-monitor = ["dep:manekey"]
+fido-pmp = ["pmp-monitor", "fido-card-media", "dep:static_cell", "manekey/riscv-ecall-small-buffers"]
+card-pmp = ["pmp-monitor", "card-compact"]
+pmp-user = ["dep:manekey", "manekey/riscv-ecall-small-buffers"]
+pmp-user-hid = ["pmp-user", "manekey/ctap1-disabled"]
+pmp-user-ccid = ["pmp-user", "manekey/usb-device-transport"]
+
+[dependencies]
+qingke-rt = "0.7"
+panic-halt = "1"
+critical-section = "1.2"
+
+[dependencies.usb-device]
+version = "=0.3.2"
+optional = true
+
+[dependencies.usbd-hid]
+version = "=0.10.2"
+optional = true
+
+[dependencies.portable-atomic]
+version = "1"
+default-features = false
+features = ["critical-section"]
+optional = true
+
+[dependencies.embassy-executor]
+git = "https://github.com/embassy-rs/embassy"
+rev = "97c4d7e8a2ff0b75ccbc2f081731ab6d2e31e0a3"
+features = ["platform-spin", "executor-thread"]
+optional = true
+
+[dependencies.embassy-futures]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+optional = true
+
+[dependencies.static_cell]
+version = "2"
+optional = true
+
+[dependencies.manekey-atecc608]
+path = "../../crates/peripherals/atecc608"
+features = ["symmetric"]
+optional = true
+
+[dependencies.manekey-atecc608-i2c]
+path = "../../crates/peripherals/atecc608/i2c"
+features = ["gpio"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+features = ["ctaphid-small-message-buffers", "trusted-no-private-request-copy", "critical-section-atomics"]
+optional = true
+
+[dependencies.ch32-hal]
+git = "https://github.com/ch32-rs/ch32-hal"
+rev = "07663312c9da6b9962e8699a917c623bc833972e"
+default-features = false
+features = ["ch32x035g8u6", "rt"]
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+panic = "abort"
+
+[patch.crates-io.embassy-futures]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-hal-internal]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-net-driver-channel]
+git = "https://github.com/embassy-rs/embassy"
+rev = "9b4c72a38d3d56e1fbad6161f4a8c376ea38079b"
+
+[patch.crates-io.embassy-sync]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time-driver]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-time-queue-utils]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[patch.crates-io.embassy-usb-driver]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+
+[[bin]]
+name = "ch32x035_pmp_user"
+path = "src/bin/ch32x035_pmp_user.rs"
+required-features = ["pmp-user"]
+
+[[bin]]
+name = "ch32x035_usb_card"
+path = "src/bin/ch32x035_usb_card.rs"
+required-features = ["card-ccid"]
+
+[[bin]]
+name = "ch32x035_usb_fido"
+path = "src/bin/ch32x035_usb_fido.rs"
+required-features = ["usb-fido"]

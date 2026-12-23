@@ -31,8 +31,8 @@ bootloader or flash a combined image without a verified recovery method.
 Compiling a USB-only application does not itself require downloading S140,
 but its selected layout and boot path must still match the device.
 
-The optional `nrf-cryptocell-p256` feature additionally requires
-[nRF5 SDK 17.1.0](https://www.nordicsemi.com/Products/Development-software/nrf5-sdk/download)
+The Direct and Task 3AP profiles and the optional `nrf-cryptocell-p256`
+feature require [nRF5 SDK 17.1.0](https://www.nordicsemi.com/Products/Development-software/nRF5-SDK/Download)
 and GNU Arm Embedded tools (`arm-none-eabi-gcc` and `arm-none-eabi-ar`).
 Extract the SDK and set:
 
@@ -40,9 +40,12 @@ Extract the SDK and set:
 export NRF5_SDK_ROOT=/absolute/path/to/nRF5_SDK_17.1.0_ddde560
 ```
 
-The build expects `external/nrf_cc310/include/crys_ecpki_kg.h` and
-`external/nrf_cc310/lib/cortex-m4/hard-float/no-interrupts/libnrf_cc310_0.9.13.a`.
-Add `nrf-cryptocell-p256` to the chosen build's feature list.
+The builds use CC310 0.9.13 from `external/nrf_cc310` in that SDK.
+The Direct and Task 3AP profiles also require the checksum-verified
+Mbed TLS 3.6.7 source directory in `MANEKEY_MBEDTLS_SOURCE`.
+
+The SDK contains the CC310 license. The ManeKey linking permission lists
+its designated components in Schedule B of [the Nordic exception](../../LICENSE-NORDIC-LINKING-EXCEPTION).
 This SDK is not required by the software P-256 example above. It is also not a
 substitute for separately selecting the required S140 version.
 The SDK and controller retain Nordic's original license conditions.
@@ -82,3 +85,9 @@ Managed-key initialization is a separate, explicit provisioning operation.
 Do not enable setup features on a device whose stored state must be preserved.
 Available features are listed in `Cargo.toml`; not every combination fits memory
 or establishes an isolation boundary. See local LICENSE and NOTICE files.
+
+## Three applications
+
+The 3AP Direct, Task and experimental MPU profiles provide USB HID and BLE
+FIDO alongside ECC PIV and OpenPGP Card. Select the corresponding
+`nrf-3ap-*-product` feature and the matching media layout.

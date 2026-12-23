@@ -1,3 +1,5 @@
+
+
 #[cfg(feature = "board-ui")]
 use esp_hal::peripherals::GPIO0;
 use esp_hal::peripherals::{AES, FLASH, GPIO2, SHA};
@@ -22,7 +24,6 @@ use manekey::ctaphid::pqc_signature_mldsa_native::MldsaNativeMlDsa44;
 #[cfg(feature = "client-pin-volatile")]
 use manekey::ctaphid::{
     crypto::Sha256ClientPinCrypto,
-    hash::{Sha256Backend, Sha256Error},
     pin_uv_auth::{PinUvAuthStateStorage, PinUvAuthTokenClock, StoredPinUvAuthProvider},
 };
 
@@ -57,16 +58,20 @@ use manekey::user_interface::UiStatusOutput;
 
 #[cfg(not(feature = "client-pin-volatile"))]
 pub type EspPinUvAuth = UnconfiguredPinUvAuth;
+#[cfg(all(feature = "client-pin-volatile", feature = "ap-shared-hw-aes-base"))]
+type EspPinAes = crate::crypto::SharedEspAes;
+#[cfg(all(feature = "client-pin-volatile", not(feature = "ap-shared-hw-aes-base")))]
+type EspPinAes = crate::crypto::EspAes256<'static>;
 #[cfg(all(feature = "client-pin-volatile", not(feature = "client-pin-flash")))]
 pub type EspPinUvAuth = StoredPinUvAuthProvider<
     VolatilePinUvAuthStorage,
-    Sha256ClientPinCrypto<SharedEspSha256, crate::crypto::EspAes256<'static>>,
+    Sha256ClientPinCrypto<SharedEspSha256, EspPinAes>,
     EspTokenClock,
 >;
 #[cfg(feature = "client-pin-flash")]
 pub type EspPinUvAuth = StoredPinUvAuthProvider<
     JournaledPinUvAuthStorage<crate::pin_flash_storage::EspFlashPinUvAuthStorage<'static>>,
-    Sha256ClientPinCrypto<SharedEspSha256, crate::crypto::EspAes256<'static>>,
+    Sha256ClientPinCrypto<SharedEspSha256, EspPinAes>,
     EspTokenClock,
 >;
 
@@ -77,7 +82,16 @@ pub struct EspTokenClock;
 #[cfg(feature = "client-pin-volatile")]
 impl PinUvAuthTokenClock for EspTokenClock {
     fn now_ms(&self) -> u64 {
-        embassy_time::Instant::now().as_millis()
+        #[cfg(any(feature = "ble", feature = "usb-hid"))]
+        {
+            embassy_time::Instant::now().as_millis()
+        }
+        #[cfg(not(any(feature = "ble", feature = "usb-hid")))]
+        {
+            esp_hal::time::Instant::now()
+                .duration_since_epoch()
+                .as_millis()
+        }
     }
 }
 
@@ -95,7 +109,7 @@ use crate::{
 #[cfg(feature = "client-pin-volatile")]
 use core::cell::RefCell;
 #[cfg(feature = "client-pin-volatile")]
-use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
+use embassy_sync::blocking_mutex::Mutex;
 #[cfg(feature = "client-pin-volatile")]
 use esp_hal::efuse;
 #[cfg(feature = "client-pin-volatile")]
@@ -104,27 +118,29 @@ use esp_println::println;
 use static_cell::StaticCell;
 
 #[cfg(feature = "client-pin-volatile")]
-type SharedEspShaPeripheral = Mutex<CriticalSectionRawMutex, RefCell<EspSha256<'static>>>;
-
+#[path = "shared_sha.rs"]
+mod shared_sha;
 #[cfg(feature = "client-pin-volatile")]
-#[derive(Clone, Copy)]
-pub struct SharedEspSha256 {
-    shared: &'static SharedEspShaPeripheral,
-}
-
+pub use shared_sha::SharedEspSha256;
 #[cfg(feature = "client-pin-volatile")]
-impl Sha256Backend for SharedEspSha256 {
-    fn digest(&mut self, data: &[u8]) -> Result<[u8; 32], Sha256Error> {
-        self.shared.lock(|sha| sha.borrow_mut().digest(data))
-    }
-
-    fn digest_parts(&mut self, parts: &[&[u8]]) -> Result<[u8; 32], Sha256Error> {
-        self.shared.lock(|sha| sha.borrow_mut().digest_parts(parts))
-    }
-}
+use shared_sha::SharedEspShaPeripheral;
 
 #[cfg(feature = "client-pin-volatile")]
 static SHARED_SHA: StaticCell<SharedEspShaPeripheral> = StaticCell::new();
+
+#[cfg(feature = "client-pin-volatile")]
+fn initialize_pin_aes(peripheral: AES<'static>) -> EspPinAes {
+    #[cfg(feature = "ap-shared-hw-aes-base")]
+    {
+        crate::crypto::initialize_shared_aes(peripheral)
+    }
+    #[cfg(not(feature = "ap-shared-hw-aes-base"))]
+    {
+        let mut aes = crate::crypto::EspAes256::new(peripheral);
+        crate::crypto::verify_aes256_accelerator(&mut aes);
+        aes
+    }
+}
 
 #[cfg(not(feature = "client-pin-volatile"))]
 pub type EspKeyStore = DerivedPrivateKeyStore<EspSha256<'static>>;
@@ -191,11 +207,7 @@ fn build_crypto_backends_with_storage<S: PinUvAuthStateStorage>(
     storage: S,
 ) -> (
     EspKeyStore,
-    StoredPinUvAuthProvider<
-        S,
-        Sha256ClientPinCrypto<SharedEspSha256, crate::crypto::EspAes256<'static>>,
-        EspTokenClock,
-    >,
+    StoredPinUvAuthProvider<S, Sha256ClientPinCrypto<SharedEspSha256, EspPinAes>, EspTokenClock>,
 ) {
     let shared = &*SHARED_SHA.init(Mutex::new(RefCell::new(EspSha256::new(sha))));
     let mut key_store_hash = SharedEspSha256 { shared };
@@ -204,8 +216,7 @@ fn build_crypto_backends_with_storage<S: PinUvAuthStateStorage>(
 
     let device_mac = efuse::base_mac_address();
     let key_store = crate::crypto::build_derived_key_store(device_mac.as_bytes(), key_store_hash);
-    let mut aes = crate::crypto::EspAes256::new(aes);
-    crate::crypto::verify_aes256_accelerator(&mut aes);
+    let aes = initialize_pin_aes(aes);
     println!("ESP AES-256 accelerator enabled for ClientPIN CBC");
     let pin_uv_auth = StoredPinUvAuthProvider::new_with_crypto_and_clock(
         storage,
@@ -262,6 +273,10 @@ pub type EspSharedTrustedDispatcher = TrustedDispatcher<
     SharedPresenceObserver,
 >;
 
+
+
+
+
 #[cfg(all(
     feature = "up-always-present",
     any(feature = "ble-security", feature = "client-pin-flash")
@@ -314,6 +329,16 @@ pub fn build_ble_secure_fido_frontend_from_parts(
             transport::BLE_TRANSPORTS,
         ),
     )
+}
+
+#[cfg(feature = "client-pin-flash")]
+pub fn build_internal_flash_dispatcher_from_parts(
+    flash: &'static SharedEspFlash<'static>,
+    gpio2: GPIO2<'static>,
+    sha: SHA<'static>,
+    aes: AES<'static>,
+) -> EspSharedTrustedDispatcher {
+    build_shared_dispatcher_from_parts(flash, EspGpioUserPresence::from_gpio2(gpio2), sha, aes, &[])
 }
 
 #[cfg(feature = "client-pin-flash")]
@@ -478,8 +503,7 @@ pub fn build_shared_dispatcher_with_observer_from_parts<P: UserPresence, O: Pres
             println!("ESP managed factory failed: {error:?}");
             panic!("managed key factory failed closed")
         });
-        let mut aes = crate::crypto::EspAes256::new(aes);
-        crate::crypto::verify_aes256_accelerator(&mut aes);
+        let aes = initialize_pin_aes(aes);
         println!("ESP AES-256 accelerator enabled for ClientPIN CBC");
         let pin = StoredPinUvAuthProvider::new_with_crypto_and_clock(
             JournaledPinUvAuthStorage::new(
@@ -589,6 +613,11 @@ pub fn build_ble_dispatcher_from_parts(
         build_trng_entropy(),
     )
 }
+
+
+
+
+
 
 #[cfg(not(feature = "client-pin-flash"))]
 pub fn build_internal_dispatcher_from_parts(

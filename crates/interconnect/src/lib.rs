@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
 
+
+
+
+
+
+
+pub mod chunk;
+pub mod chunk_status;
+pub mod usb_report;
+
+
 pub const MAGIC: [u8; 2] = *b"MK";
 
 pub const VERSION: u8 = 1;
@@ -9,14 +20,19 @@ pub const HEADER_LEN: usize = 9;
 
 pub const TRAILER_LEN: usize = 2;
 
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub enum InterconnectFrameKind {
+
     Data = 1,
 
     Cancel = 2,
 
     Reset = 3,
+
+
+
 
     Poll = 4,
 }
@@ -34,6 +50,7 @@ impl TryFrom<u8> for InterconnectFrameKind {
         }
     }
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 /// CRC-framed payload; CRC does not authenticate the sender or payload.
@@ -75,6 +92,7 @@ impl<'a> InterconnectFrame<'a> {
         self.payload
     }
 
+
     pub fn encode_into(self, output: &mut [u8]) -> Result<usize, InterconnectFrameError> {
         if self.payload.len() > u16::MAX as usize {
             return Err(InterconnectFrameError::PayloadTooLong);
@@ -84,18 +102,35 @@ impl<'a> InterconnectFrame<'a> {
             return Err(InterconnectFrameError::OutputTooShort);
         }
 
-        output[..2].copy_from_slice(&MAGIC);
-        output[2] = VERSION;
-        output[3] = self.kind as u8;
-        output[4] = self.channel;
-        output[5..7].copy_from_slice(&self.sequence.to_be_bytes());
-        output[7..9].copy_from_slice(&(self.payload.len() as u16).to_be_bytes());
-        output[HEADER_LEN..HEADER_LEN + self.payload.len()].copy_from_slice(self.payload);
-        let crc = crc16(&output[2..HEADER_LEN + self.payload.len()]);
-        output[HEADER_LEN + self.payload.len()..total].copy_from_slice(&crc.to_be_bytes());
+        let mut offset = 0;
+        self.encode_with(|part| {
+            output[offset..offset + part.len()].copy_from_slice(part);
+            offset += part.len();
+        })?;
         Ok(total)
     }
+
+
+
+    pub fn encode_with(self, mut sink: impl FnMut(&[u8])) -> Result<usize, InterconnectFrameError> {
+        if self.payload.len() > u16::MAX as usize {
+            return Err(InterconnectFrameError::PayloadTooLong);
+        }
+        let mut header = [0; HEADER_LEN];
+        header[..2].copy_from_slice(&MAGIC);
+        header[2] = VERSION;
+        header[3] = self.kind as u8;
+        header[4] = self.channel;
+        header[5..7].copy_from_slice(&self.sequence.to_be_bytes());
+        header[7..9].copy_from_slice(&(self.payload.len() as u16).to_be_bytes());
+        let crc = crc16_extend(crc16(&header[2..]), self.payload).to_be_bytes();
+        sink(&header);
+        sink(self.payload);
+        sink(&crc);
+        Ok(HEADER_LEN + self.payload.len() + TRAILER_LEN)
+    }
 }
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InterconnectFrameError {
@@ -105,6 +140,7 @@ pub enum InterconnectFrameError {
     OutputTooShort,
     CrcMismatch,
 }
+
 
 pub struct InterconnectDecoder<const MAX_FRAME: usize> {
     frame: [u8; MAX_FRAME],
@@ -116,6 +152,7 @@ impl<const MAX_FRAME: usize> InterconnectDecoder<MAX_FRAME> {
     /// # Panics
     /// Panics if MAX_FRAME is smaller than HEADER_LEN + TRAILER_LEN.
     pub const fn new() -> Self {
+
         assert!(MAX_FRAME >= HEADER_LEN + TRAILER_LEN);
         Self {
             frame: [0; MAX_FRAME],
@@ -124,14 +161,53 @@ impl<const MAX_FRAME: usize> InterconnectDecoder<MAX_FRAME> {
         }
     }
 
+
+    pub fn init_in_place(destination: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
+        assert!(MAX_FRAME >= HEADER_LEN + TRAILER_LEN);
+        let pointer = destination.as_mut_ptr();
+
+        unsafe {
+            core::ptr::addr_of_mut!((*pointer).frame).write_bytes(0, 1);
+            core::ptr::addr_of_mut!((*pointer).used).write(0);
+            core::ptr::addr_of_mut!((*pointer).expected).write(None);
+            destination.assume_init_mut()
+        }
+    }
+
     pub const fn reset(&mut self) {
         self.used = 0;
         self.expected = None;
     }
 
+
+
+    pub fn wipe(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.frame);
+        self.reset();
+    }
+
+
     pub const fn is_receiving(&self) -> bool {
         self.used != 0
     }
+
+
+
+
+    pub fn rejected_header_metadata(&self) -> Option<(u8, u8, u16)> {
+        if self.frame[..2] != MAGIC
+            || self.frame[2] != VERSION
+            || InterconnectFrameKind::try_from(self.frame[3]).is_err()
+        {
+            return None;
+        }
+        Some((
+            self.frame[3],
+            self.frame[4],
+            u16::from_be_bytes([self.frame[7], self.frame[8]]),
+        ))
+    }
+
 
     pub fn push(
         &mut self,
@@ -197,8 +273,12 @@ impl<const MAX_FRAME: usize> Default for InterconnectDecoder<MAX_FRAME> {
     }
 }
 
+
 fn crc16(bytes: &[u8]) -> u16 {
-    let mut crc = 0xffff_u16;
+    crc16_extend(0xffff, bytes)
+}
+
+fn crc16_extend(mut crc: u16, bytes: &[u8]) -> u16 {
     for byte in bytes {
         crc ^= u16::from(*byte) << 8;
         for _ in 0..8 {

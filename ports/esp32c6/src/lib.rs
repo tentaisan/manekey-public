@@ -1,8 +1,17 @@
 #![no_std]
 
+#[cfg(any(feature = "ap-ecc-composite", feature = "pmp-ap-media"))]
+#[path = "../../esp-common/src/ap_composite.rs"]
+pub mod ap_composite;
+#[cfg(feature = "ap-uart-ccid")]
+#[path = "../../esp-common/src/chunk_uart.rs"]
+pub mod chunk_uart;
 #[cfg(feature = "ble")]
 #[path = "../../esp-common/src/ingress.rs"]
 pub mod ingress;
+#[cfg(any(feature = "ap-object-media", feature = "pmp-ap-media"))]
+#[path = "../../esp-common/src/object_flash.rs"]
+pub mod object_flash;
 
 #[cfg(all(
     feature = "ml-dsa-fips204-backend",
@@ -23,6 +32,7 @@ pub mod client_pin;
 #[path = "../../esp-common/src/crypto.rs"]
 pub mod crypto;
 
+
 #[path = "../../esp-common/src/entropy.rs"]
 pub mod entropy;
 pub mod fido;
@@ -37,6 +47,8 @@ pub mod mailbox;
 #[cfg(feature = "flash-managed-keys")]
 #[path = "../../esp-common/src/managed_key_storage.rs"]
 pub mod managed_key_storage;
+
+
 
 #[cfg(feature = "p256-ecc")]
 pub mod p256;

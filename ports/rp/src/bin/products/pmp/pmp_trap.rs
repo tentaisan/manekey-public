@@ -1,3 +1,6 @@
+
+
+
 use super::pmp_csr::emulate_privileged_csr;
 #[cfg(feature = "riscv-pmp-ble-mmio-runtime")]
 use super::pmp_gpio;
@@ -11,12 +14,123 @@ const MCAUSE_STORE_ACCESS_FAULT: usize = 7;
 const MCAUSE_USER_ECALL: usize = 8;
 const MCAUSE_MACHINE_EXTERNAL_INTERRUPT: usize = (1usize << (usize::BITS - 1)) | 11;
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[derive(Clone, Copy)]
 pub(super) enum TrapPolicy {
+
+
     Kill,
     UnsupportedEcall,
     ExpectedTerminalEcall,
     EmulatePrivilegedCsr,
+
+
+
+
+
 
     ResumeCyw43Gpio,
     ResumeTimerArm,
@@ -25,12 +139,47 @@ pub(super) enum TrapPolicy {
     ResumeDmaIrqStatus,
     ResumeTimerInterrupt,
     ResumeTrustedCall,
+    #[cfg(feature = "riscv-pmp-composite-owner-common")]
+    ResumeApduCall,
+    #[cfg(feature = "riscv-pmp-composite-management-common")]
+    ResumeManagementCall,
+    #[cfg(feature = "riscv-pmp-ble-monitor-3ap-link-experiment")]
+    ResumeBootstrapPoll,
     ResumeBleBond,
     ResumeByteIo,
     ResumePresencePending,
 }
 
-impl TrapPolicy {}
+impl TrapPolicy {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+}
 
 /// Monitor-internal policy selection; frame must be the valid exclusive snapshot saved by trap assembly.
 pub(super) fn trap_policy(
@@ -41,6 +190,16 @@ pub(super) fn trap_policy(
     match mcause {
         MCAUSE_USER_ECALL => unsafe {
             match frame.as_ref().map(|frame| frame.x[10]) {
+
+
+
+
+
+
+
+
+
+
                 Some(PMP_ECALL_CYW43_GPIO_ID) if cfg!(feature = "riscv-pmp-ble-mmio-runtime") => {
                     TrapPolicy::ResumeCyw43Gpio
                 }
@@ -59,6 +218,14 @@ pub(super) fn trap_policy(
                     TrapPolicy::ResumeDmaIrqStatus
                 }
                 Some(PMP_ECALL_TRUSTED_CALL_ID) => TrapPolicy::ResumeTrustedCall,
+                #[cfg(feature = "riscv-pmp-composite-owner-common")]
+                Some(PMP_ECALL_APDU_CALL_ID) => TrapPolicy::ResumeApduCall,
+                #[cfg(feature = "riscv-pmp-composite-management-common")]
+                Some(PMP_ECALL_MANAGEMENT_CALL_ID) => TrapPolicy::ResumeManagementCall,
+                #[cfg(feature = "riscv-pmp-ble-monitor-3ap-link-experiment")]
+                Some(manekey::boundary::riscv_pmp::BOOTSTRAP_POLL_ECALL_ID) => {
+                    TrapPolicy::ResumeBootstrapPoll
+                }
                 Some(PMP_ECALL_BYTE_IO_ID)
                     if cfg!(any(
                         feature = "riscv-pmp-ble-monitor-frontend-io",
@@ -77,6 +244,20 @@ pub(super) fn trap_policy(
                 {
                     TrapPolicy::ResumeBleBond
                 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
                 Some(PMP_ECALL_BLE_SPLIT_ENTRY_ID) => TrapPolicy::ExpectedTerminalEcall,
                 _ => TrapPolicy::UnsupportedEcall,
@@ -102,6 +283,14 @@ pub(super) enum TrapAction {
 }
 
 impl TrapAction {
+
+
+
+
+
+
+
+
     pub fn next_mepc(self) -> Option<usize> {
         match self {
             TrapAction::Halt => None,
@@ -113,6 +302,19 @@ impl TrapAction {
 /// Apply only in M-mode to a valid saved frame and a checked instruction address; IRQ resume preserves PC.
 pub(super) fn trap_action(policy: TrapPolicy, mepc: usize, frame: *mut TrapFrame) -> TrapAction {
     match policy {
+
+
+
+
+
+
+
+
+
+
+
+
+
         TrapPolicy::EmulatePrivilegedCsr => {
             if unsafe { emulate_privileged_csr(mepc, frame) } {
                 TrapAction::Resume {
@@ -122,6 +324,20 @@ pub(super) fn trap_action(policy: TrapPolicy, mepc: usize, frame: *mut TrapFrame
                 TrapAction::Halt
             }
         }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
         TrapPolicy::ResumeCyw43Gpio => {
             unsafe {
@@ -223,6 +439,43 @@ pub(super) fn trap_action(policy: TrapPolicy, mepc: usize, frame: *mut TrapFrame
                 if let Some(frame) = frame.as_mut() {
                     let descriptor_ptr = frame.x[11];
                     frame.x[10] = pmp_trusted::dispatch_pmp_trusted_call(descriptor_ptr);
+                }
+            }
+            TrapAction::Resume {
+                next_mepc: mepc + 4,
+            }
+        }
+        #[cfg(feature = "riscv-pmp-composite-owner-common")]
+        TrapPolicy::ResumeApduCall => {
+            unsafe {
+                if let Some(frame) = frame.as_mut() {
+                    frame.x[10] = pmp_trusted::dispatch_pmp_apdu_call(frame.x[11]);
+                }
+            }
+            TrapAction::Resume {
+                next_mepc: mepc + 4,
+            }
+        }
+        #[cfg(feature = "riscv-pmp-composite-management-common")]
+        TrapPolicy::ResumeManagementCall => {
+            unsafe {
+                if let Some(frame) = frame.as_mut() {
+                    frame.x[10] = pmp_trusted::dispatch_pmp_management_call(frame.x[11]);
+                }
+            }
+            TrapAction::Resume {
+                next_mepc: mepc + 4,
+            }
+        }
+        #[cfg(feature = "riscv-pmp-ble-monitor-3ap-link-experiment")]
+        TrapPolicy::ResumeBootstrapPoll => {
+            unsafe {
+                if let Some(frame) = frame.as_mut() {
+                    frame.x[10] = if frame.x[11] == 0 && frame.x[12] == 0 {
+                        pmp_trusted::poll_split_bootstrap()
+                    } else {
+                        trusted_boundary::status::INVALID_REQUEST
+                    };
                 }
             }
             TrapAction::Resume {

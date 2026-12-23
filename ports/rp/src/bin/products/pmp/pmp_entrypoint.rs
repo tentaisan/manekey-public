@@ -1,3 +1,10 @@
+
+
+
+
+#[cfg(feature = "riscv-pmp-composite-owner-common")]
+extern crate alloc;
+
 use panic_halt as _;
 use rp235x_hal as hal;
 use rp235x_hal::Clock;
@@ -6,7 +13,7 @@ use rp235x_hal::fugit::RateExtU32;
 #[cfg(all(
     feature = "riscv-pmp-ble-mmio-runtime",
     not(feature = "riscv-pmp-ble-monitor-handoff-only"),
-    not(any())
+    not(any()                                    )
 ))]
 compile_error!("PMP MMIO products require handoff-only; bus comparison requires diagnostics");
 
@@ -40,6 +47,15 @@ compile_error!("PMP PIN/UV requires M-mode trusted flash storage");
 ))]
 compile_error!("PMP PIN/UV requires M-mode hardware entropy");
 
+
+
+
+
+
+
+
+
+
 #[cfg(all(
     feature = "riscv-pmp-trusted-bootsel-presence",
     feature = "riscv-pmp-trusted-gpio15-presence"
@@ -61,6 +77,7 @@ compile_error!("PMP ML-DSA requires the enlarged M-mode RAM and trap-stack layou
 ))]
 compile_error!("select exactly one experimental PMP private-key backend");
 
+
 #[cfg(any(
     feature = "riscv-pmp-usb-frontend",
     feature = "riscv-pmp-ble-mmio-runtime"
@@ -72,8 +89,11 @@ mod pmp_config;
 mod pmp_csr;
 mod pmp_features;
 
+
+
 #[cfg(feature = "riscv-pmp-ble-mmio-runtime")]
 mod pmp_gpio;
+
 
 mod pmp_led;
 mod pmp_machine;
@@ -86,6 +106,9 @@ mod pmp_report;
 ))]
 mod pmp_sha256;
 
+
+
+
 #[cfg(feature = "riscv-pmp-ble-mmio-runtime")]
 mod pmp_timer;
 mod pmp_trap;
@@ -93,10 +116,26 @@ mod pmp_trap_frame;
 mod pmp_trusted;
 mod pmp_uart;
 
+
+
+
+
+
+
+
+
 mod pmp_user;
 mod pmp_user_asm;
 #[cfg(feature = "riscv-pmp-ble-mmio-runtime")]
 mod pmp_user_pio;
+
+
+
+
+
+
+
+
 
 #[unsafe(link_section = ".start_block")]
 #[used]
@@ -105,6 +144,9 @@ pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
 #[hal::entry]
 /// Exclusive M-mode startup with the matching selected linker policy and reserved peripheral ownership.
 fn main() -> ! {
+
+
+
     let mut pac = hal::pac::Peripherals::take().unwrap();
     let mut watchdog = hal::Watchdog::new(pac.WATCHDOG);
     let clocks = hal::clocks::init_clocks_and_plls(

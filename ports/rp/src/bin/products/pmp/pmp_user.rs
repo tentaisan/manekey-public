@@ -1,3 +1,8 @@
+
+
+
+
+
 #[cfg(feature = "riscv-pmp-usb-frontend")]
 use manekey::boundary::riscv_ecall::RiscvPmpEcallBackend;
 #[cfg(all(
@@ -58,6 +63,45 @@ static PMP_MULTI_BACKEND: StaticCell<RiscvPmpEcallBackend> = StaticCell::new();
 #[cfg(feature = "riscv-pmp-usb-internal-ccid")]
 #[unsafe(link_section = ".bss.pmp_shared")]
 static mut PMP_MULTI_BACKEND_PTR: *mut RiscvPmpEcallBackend = core::ptr::null_mut();
+
+
+#[cfg(feature = "riscv-pmp-apdu-workspace")]
+#[used]
+#[unsafe(link_section = ".bss.pmp_shared")]
+static PMP_APDU_WORKSPACE: StaticCell<
+    manekey::boundary::riscv_ecall::RiscvPmpApduWorkspace,
+> = StaticCell::new();
+#[cfg(feature = "riscv-pmp-composite-frontend")]
+#[unsafe(link_section = ".bss.pmp_shared")]
+static mut PMP_APDU_WORKSPACE_PTR: *mut manekey::boundary::riscv_ecall::RiscvPmpApduWorkspace =
+    core::ptr::null_mut();
+#[cfg(feature = "riscv-pmp-composite-frontend")]
+#[unsafe(link_section = ".bss.pmp_shared")]
+static PMP_APDU_RESERVED: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "riscv-pmp-composite-management")]
+#[unsafe(link_section = ".bss.pmp_shared")]
+static PMP_MANAGEMENT_WORKSPACE: StaticCell<
+    manekey::boundary::riscv_ecall::RiscvPmpManagementWorkspace,
+> = StaticCell::new();
+#[cfg(feature = "riscv-pmp-composite-management")]
+#[unsafe(link_section = ".bss.pmp_shared")]
+static mut PMP_MANAGEMENT_WORKSPACE_PTR:
+    *mut manekey::boundary::riscv_ecall::RiscvPmpManagementWorkspace = core::ptr::null_mut();
+
+#[cfg(feature = "riscv-pmp-composite-management")]
+struct PmpManagementTransport(
+    core::cell::RefCell<&'static mut manekey::boundary::riscv_ecall::RiscvPmpManagementWorkspace>,
+);
+#[cfg(feature = "riscv-pmp-composite-management")]
+impl manekey_platform_support::composite_maintenance::ManagementTransport
+    for PmpManagementTransport
+{
+    fn exchange(&self, input: &[u8]) -> Option<[u8; 2]> {
+        self.0.try_borrow_mut().ok()?.exchange(input)
+    }
+}
 
 #[cfg(feature = "riscv-pmp-usb-frontend")]
 pub(super) type PmpUsbBusAllocator = UsbBusAllocator<PmpUsbBus>;
@@ -123,7 +167,22 @@ pub(super) fn init_usb_frontend_objects(
 
     let product = "RP2350 RISC-V PMP FIDO";
 
+
+
+
+
+
+
+
+
     let serial = "riscv-pmp-fido";
+
+
+
+
+
+
+
 
     let identity = CtaphidUsbDeviceInfo::new(product, serial);
     let usb_dev = PMP_USB_DEVICE.init_with(|| {
@@ -140,6 +199,34 @@ pub(super) fn init_usb_frontend_objects(
         .init_with(|| CtaphidFrontend::with_trusted_backend(RiscvPmpEcallBackend::manekey()));
     #[cfg(feature = "riscv-pmp-usb-internal-ccid")]
     let backend = PMP_MULTI_BACKEND.init_with(RiscvPmpEcallBackend::manekey);
+    #[cfg(feature = "riscv-pmp-composite-frontend")]
+    {
+        use manekey::boundary::riscv_ecall::RiscvPmpApduWorkspace;
+        let workspace = PMP_APDU_WORKSPACE.init_with(RiscvPmpApduWorkspace::new);
+        assert!(manekey::boundary::riscv_pmp::fixed_buffer_is_in_region(
+            workspace as *mut RiscvPmpApduWorkspace as u32,
+            core::mem::size_of::<RiscvPmpApduWorkspace>(),
+            (&raw const super::pmp_memory::__pmp_shared_start) as usize,
+            (&raw const super::pmp_memory::__pmp_shared_end) as usize,
+        ));
+        unsafe {
+            PMP_APDU_WORKSPACE_PTR = workspace;
+        }
+    }
+    #[cfg(feature = "riscv-pmp-composite-management")]
+    {
+        let workspace = PMP_MANAGEMENT_WORKSPACE
+            .init_with(manekey::boundary::riscv_ecall::RiscvPmpManagementWorkspace::new);
+        assert!(manekey::boundary::riscv_pmp::fixed_buffer_is_in_region(
+            workspace as *mut _ as u32,
+            core::mem::size_of_val(workspace),
+            (&raw const super::pmp_memory::__pmp_shared_start) as usize,
+            (&raw const super::pmp_memory::__pmp_shared_end) as usize,
+        ));
+        unsafe {
+            PMP_MANAGEMENT_WORKSPACE_PTR = workspace;
+        }
+    }
     #[cfg(feature = "riscv-pmp-usb-internal-ccid")]
     assert!(manekey::boundary::riscv_pmp::fixed_buffer_is_in_region(
         backend as *mut RiscvPmpEcallBackend as u32,
@@ -161,10 +248,38 @@ pub(super) fn init_usb_frontend_objects(
     }
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 pub(super) fn selected_u_mode_entry_addr() -> usize {
     if cfg!(feature = "riscv-pmp-ble-monitor-image") {
         return manekey_rp::platform::rp2350::pmp::PMP_BLE_USER_FLASH_BASE;
     }
+
+
+
+
 
     {
         if cfg!(feature = "riscv-pmp-usb-frontend") {
@@ -175,6 +290,57 @@ pub(super) fn selected_u_mode_entry_addr() -> usize {
     }
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 pub(super) fn selected_u_mode_stack_top() -> usize {
     if cfg!(feature = "riscv-pmp-ble-monitor-image") {
         manekey_rp::platform::rp2350::pmp::PMP_BLE_USER_STACK_TOP
@@ -183,15 +349,45 @@ pub(super) fn selected_u_mode_stack_top() -> usize {
     }
 }
 
+
+
+
+
+
 pub(super) fn usb_frontend_entry_addr() -> usize {
     _pmp_u_usb_frontend_entry as *const () as usize
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #[inline(never)]
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".text.pmp_user_rust_ecall")]
 /// Product service ABI wrapper; require the matching monitor and enabled service despite its legacy name.
 pub(super) extern "C" fn diag_ecall(id: u32, arg0: u32, arg1: u32) -> u32 {
+
+
     let returned: u32;
     unsafe {
         core::arch::asm!(
@@ -208,15 +404,56 @@ pub(super) extern "C" fn diag_ecall(id: u32, arg0: u32, arg1: u32) -> u32 {
 #[unsafe(link_section = ".text.pmp_user_usb_frontend")]
 #[cfg(feature = "riscv-pmp-usb-frontend")]
 extern "C" fn _pmp_u_usb_frontend_entry() -> ! {
+
+
     #[cfg(feature = "riscv-pmp-usb-internal-ccid")]
     {
         use manekey::boundary::riscv_pmp::*;
         let (hid, usb) = unsafe { usb_frontend_transport() };
         let ccid = unsafe { &mut *PMP_USB_CCID_PTR };
-        multi_transport::run_with_clock(
-            multi_transport::BorrowedBackend(unsafe { &mut *PMP_MULTI_BACKEND_PTR }),
-            &mut || {},
+
+        let backend = multi_transport::BorrowedBackend(unsafe { &mut *PMP_MULTI_BACKEND_PTR });
+        #[cfg(feature = "riscv-pmp-composite-frontend")]
+        let backend =
+            manekey::frontend::ingress::external_apdu::FidoGate::new(backend, &PMP_APDU_RESERVED);
+        #[cfg(feature = "riscv-pmp-composite-frontend")]
+        let apdu = {
+            use manekey::boundary::riscv_ecall::{RiscvPmpApduGate, RiscvPmpApduGateway};
+            let gateway = unsafe {
+                RiscvPmpApduGateway::with_gate(RiscvPmpApduGate, &mut *PMP_APDU_WORKSPACE_PTR)
+            };
+            manekey::frontend::ingress::external_apdu::ccid_three_app_router::<_, 4096>(gateway)
+        };
+        #[cfg(not(feature = "riscv-pmp-composite-frontend"))]
+        let apdu = manekey::frontend::fido_apdu::FidoApduFrontend::new_ccid(0);
+        #[cfg(feature = "riscv-pmp-composite-management")]
+        let management = manekey_platform_support::composite_maintenance::RemoteManagement::new(
+            PmpManagementTransport(core::cell::RefCell::new(unsafe {
+                &mut *PMP_MANAGEMENT_WORKSPACE_PTR
+            })),
+        );
+        #[cfg(feature = "riscv-pmp-composite-management")]
+        let mut management_usb =
+            manekey_platform_support::maintenance_polling_usb::UsbHandler::new(&management);
+        #[cfg(feature = "riscv-pmp-composite-management")]
+        let mut last_management_pump = 0u64;
+        multi_transport::run_with_apdu_and_clock(
+            backend,
+            &mut || {
+                #[cfg(feature = "riscv-pmp-composite-management")]
+                {
+                    let timer = unsafe { &*hal::pac::TIMER0::ptr() };
+                    let low = timer.timelr().read().bits();
+                    let high = timer.timehr().read().bits();
+                    let now = ((high as u64) << 32) | low as u64;
+                    if now.saturating_sub(last_management_pump) >= 5_000 {
+                        last_management_pump = now;
+                        let _ = management.call(&[3]);
+                    }
+                }
+            },
             || {
+
                 let timer = unsafe { &*hal::pac::TIMER0::ptr() };
                 let low = timer.timelr().read().bits();
                 let high = timer.timehr().read().bits();
@@ -252,6 +489,11 @@ extern "C" fn _pmp_u_usb_frontend_entry() -> ! {
                     }
                 }
             },
+            apdu,
+            #[cfg(feature = "riscv-pmp-composite-management")]
+            Some(&mut management_usb),
+            #[cfg(not(feature = "riscv-pmp-composite-management"))]
+            None,
         );
     }
     #[cfg(not(feature = "riscv-pmp-usb-internal-ccid"))]
@@ -288,6 +530,10 @@ fn usb_hid_loop() -> ! {
                         sent_response = true;
                     }
 
+
+
+
+
                     usb_dev.bus().ensure_out_endpoint_available(1);
                 }
             }
@@ -308,6 +554,12 @@ fn usb_hid_loop() -> ! {
     }
 }
 
+
+
+
+
+
+
 #[cfg(all(
     feature = "riscv-pmp-usb-frontend",
     not(feature = "riscv-pmp-usb-internal-ccid")
@@ -319,6 +571,9 @@ unsafe fn usb_frontend_objects() -> (
     &'static mut PmpUsbDevice,
     &'static mut PmpUsbCtaphid,
 ) {
+
+
+
     unsafe {
         (
             &mut *PMP_USB_HID_PTR,
@@ -328,12 +583,23 @@ unsafe fn usb_frontend_objects() -> (
     }
 }
 
+
+
+
+
+
 #[cfg(feature = "riscv-pmp-usb-frontend")]
 /// # Safety
 /// Require initialized shared HID/device pointers and end prior mutable borrows before re-entry.
 unsafe fn usb_frontend_transport() -> (&'static mut PmpUsbHid, &'static mut PmpUsbDevice) {
+
+
     unsafe { (&mut *PMP_USB_HID_PTR, &mut *PMP_USB_DEVICE_PTR) }
 }
+
+
+
+
 
 #[cfg(all(
     feature = "riscv-pmp-usb-frontend",
@@ -342,6 +608,8 @@ unsafe fn usb_frontend_transport() -> (&'static mut PmpUsbHid, &'static mut PmpU
 /// # Safety
 /// Require initialized shared CTAPHID and sole frontend ownership; end every earlier mutable borrow.
 unsafe fn usb_frontend_ctaphid() -> &'static mut PmpUsbCtaphid {
+
+
     unsafe { &mut *PMP_USB_CTAPHID_PTR }
 }
 

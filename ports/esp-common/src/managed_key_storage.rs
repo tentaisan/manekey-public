@@ -1,10 +1,15 @@
+
+
+
+use core::convert::Infallible;
+
 use manekey::ctaphid::{
     crypto::SoftwareEs256,
     entropy::EntropySource,
     flash_key_storage::FlashKeyStorage,
     hash::Sha256Backend,
     managed_key_store::{ManagedKeyError, ManagedPrivateKeyStore},
-    storage::{FLASH_SECTOR_SIZE, MAX_RECORDS, Storage, StorageBackend, StorageError},
+    storage::{FLASH_SECTOR_SIZE, Storage, StorageBackend, StorageError},
 };
 
 use crate::{
@@ -64,7 +69,7 @@ impl StorageBackend for EspFlashKeyStorage {
 }
 
 pub type EspManagedKeyStore<H> =
-    ManagedPrivateKeyStore<FlashKeyStorage<EspFlashKeyStorage>, SoftwareEs256, H>;
+    ManagedPrivateKeyStore<FlashKeyStorage<EspFlashKeyStorage>, SoftwareEs256, H, Infallible>;
 
 pub struct ManagedKeyConfig {
     pub region: EspFlashRegion,
@@ -73,6 +78,7 @@ pub struct ManagedKeyConfig {
     pub prf_domain: &'static [u8],
     pub allow_setup: bool,
 }
+
 
 /// Requires matching exclusive key partition; missing/overlapping metadata panics rather than falling back.
 pub fn require_partition(
@@ -115,32 +121,19 @@ pub fn open_classical<R: StorageBackend, E: EntropySource, H: Sha256Backend>(
     entropy: &mut E,
     hash: H,
 ) -> Result<EspManagedKeyStore<H>, ManagedKeyError> {
-    let mut empty = true;
-    for index in 0..MAX_RECORDS {
-        empty &= records
-            .load_record_checked(index)
-            .map_err(|_| ManagedKeyError::CorruptStorage)?
-            .is_none();
-    }
-    let mut assets =
-        FlashKeyStorage::open(EspFlashKeyStorage::new(flash, config.region)?, config.owner)?;
-    if matches!(assets.load_root(), Err(ManagedKeyError::MissingAsset)) {
-        if !config.allow_setup {
-            return Err(ManagedKeyError::MissingAsset);
-        }
-        esp_println::println!("ESP managed: explicit root setup on empty journal");
-        assets.initialize_root(entropy, empty)?;
-    }
-    let root = assets.load_root()?;
-    let mut keys = EspManagedKeyStore::new_with_hash(
-        assets,
-        root,
-        SoftwareEs256,
-        config.handle_domain,
-        config.prf_domain,
+    let keys = manekey::ctaphid::managed_key_open::open_classical(
+        EspFlashKeyStorage::new(flash, config.region)?,
+        records,
+        entropy,
         hash,
+        manekey::ctaphid::managed_key_open::Profile {
+            owner: config.owner,
+            handle_domain: config.handle_domain,
+            prf_domain: config.prf_domain,
+        },
+        config.allow_setup,
+        || esp_println::println!("ESP managed: explicit root setup on empty journal"),
     )?;
-    keys.reconcile(records)?;
     esp_println::println!("ESP managed: checked journal and records reconciled");
     Ok(keys)
 }

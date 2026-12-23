@@ -1,5 +1,7 @@
+
 use embassy_stm32::{Peri, adc, peripherals, timer};
 use manekey::ctaphid::entropy::{EntropyError, EntropySource, SampleConditioner, SampleHealth};
+use zeroize::Zeroize;
 
 /// Unqualified ADC/LSI source; conditioning and gross-failure checks are not entropy validation.
 /// Caller exclusively owns ADC1/TIM5 and keeps LSI and the configured clocks active.
@@ -61,6 +63,16 @@ impl ExperimentalEntropy {
 
 impl EntropySource for ExperimentalEntropy {
     fn fill_entropy(&mut self, output: &mut [u8]) -> Result<(), EntropyError> {
+        let result = self.fill_entropy_inner(output);
+        if result.is_err() {
+            output.zeroize();
+        }
+        result
+    }
+}
+
+impl ExperimentalEntropy {
+    fn fill_entropy_inner(&mut self, output: &mut [u8]) -> Result<(), EntropyError> {
         for chunk in output.chunks_mut(32) {
             let mut hash = SampleConditioner::new();
             let sample_time = self.adc.sample_time_for_us(20);

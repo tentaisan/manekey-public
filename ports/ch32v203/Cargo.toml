@@ -22,6 +22,11 @@ experimental-adc-entropy = []
 internal-uart = []
 uart-only = []
 usb-ccid = []
+card-ccid = ["flash-storage", "storage-small", "experimental-adc-entropy", "up-gpio-pa0", "dep:embedded-alloc", "dep:zeroize", "dep:manekey-platform-support", "manekey/object-snapshot-no-large-stack", "manekey/object-snapshot-prepare-inline", "manekey/object-snapshot-wrapped-owned-load-experimental", "manekey-platform-support/object-snapshot-heap"]
+card-piv = ["card-ccid", "manekey-platform-support/piv-media", "manekey-platform-support/compose-piv", "manekey-platform-support/boxed-ap-owner"]
+card-openpgp = ["card-ccid", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/compose-openpgp", "manekey-platform-support/boxed-ap-owner"]
+card-setup = ["card-ccid", "manekey-platform-support/maintenance-usb"]
+card-task = ["card-ccid", "dep:embassy-sync"]
 storage-small = ["manekey/storage-page-1k"]
 client-pin-volatile = []
 client-pin-flash = ["flash-storage"]
@@ -46,10 +51,30 @@ features = ["ch32v203k8t6", "memory-x", "embassy", "rt", "time-driver-tim2"]
 version = "0.10.0"
 features = ["platform-spin", "executor-thread"]
 
+[dependencies.embassy-sync]
+version = "0.8.0"
+optional = true
+
 [dependencies.manekey]
 path = "../.."
 default-features = false
 features = ["ctaphid-small-message-buffers", "trusted-no-private-request-copy", "embassy-usb-transport"]
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
 
 [dependencies.portable-atomic]
 version = "1"
@@ -120,5 +145,10 @@ path = "src/bin/products/ch32v203_usb_fido.rs"
 name = "ch32v203_multi_fido"
 path = "src/bin/products/ch32v203_multi_fido.rs"
 required-features = ["experimental-adc-entropy", "internal-uart"]
+
+[[bin]]
+name = "ch32v203_card"
+path = "src/bin/products/ch32v203_card.rs"
+required-features = ["card-ccid"]
 
 [workspace]

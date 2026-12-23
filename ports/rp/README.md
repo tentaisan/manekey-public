@@ -3,7 +3,8 @@
 ## Scope
 
 Targets: Pico and Pico W (RP2040 Arm), Pico 2 and Pico 2 W
-(RP2350 Arm or RISC-V). Wireless transports apply only to W boards.
+(RP2350 Arm or RISC-V), and RP2350 Zero (Arm, 2 MiB flash).
+Wireless transports apply only to W boards.
 
 USB HID, CCID, Internal UART and BLE share the common protocol.
 ES256, managed keys, persistent PIN and experimental ML-DSA backends are available.
@@ -41,6 +42,8 @@ Linux UHID and WASM have build-only checks. Other build-only jobs cover selected
 RA4M1, STM32, CH32, Nordic, ESP and wireless RP configurations, including selected
 MPU products. Their images are not uploaded or added to Releases.
 It does not build every boundary or ML-DSA variant.
+The [RP2350 three-application builds](#rp2350-three-application-image-builds)
+also run as build checks.
 
 - Pushes to main and pull requests perform build checks.
 - Manual runs can also build separate initialization images.
@@ -124,7 +127,12 @@ limitation separate from the firmware's raw CTAP tests.
 ## Build
 
 Install Rust 1.98.1, the selected target and `flip-link` for Arm builds.
-Native ML-DSA requires a compatible C compiler. Run from this directory.
+Native ML-DSA requires a compatible C compiler. RISC-V profiles using
+Mbed TLS need a bare-metal GCC toolchain with Newlib. Set
+`CC_riscv32imac_unknown_none_elf` and `AR_riscv32imac_unknown_none_elf`
+to its compiler and archiver. Use `-march=rv32imac -mabi=ilp32` in
+`CFLAGS_riscv32imac_unknown_none_elf` if the toolchain defaults differ.
+Run from this directory.
 
 Example: Pico 2 RISC-V PMP, UART/HID/CCID and native ML-DSA:
 
@@ -199,3 +207,45 @@ confirmation. Automatic presence is not enabled.
 Managed-key setup is an explicit provisioning operation. Do not enable setup
 features on devices whose state must be retained. See Cargo.toml for selectors
 and local LICENSE/NOTICE files for licensing.
+
+## Three applications on Pico 2 Arm
+
+The experimental Composite profiles combine FIDO, PIV and OpenPGP Card on
+USB HID and CCID. Install the Arm target and set `MANEKEY_MBEDTLS_SOURCE` to
+the checksum-verified Mbed TLS 3.6.7 source directory. From this directory,
+build the Dual Core profile:
+
+```sh
+cargo build --release --locked --target thumbv8m.main-none-eabihf \
+  --no-default-features --bin pico2-composite \
+  --features rp-composite-core,rp-composite-mbedtls,up-bootsel-experimental
+```
+
+Use `rp-composite-direct` or `rp-composite-task` in place of
+`rp-composite-core` for the other Arm runtime profiles. These images use a
+dedicated Composite media layout and BOOTSEL for physical confirmation.
+Use test credentials and the provisioning image for that layout.
+
+For the experimental Pico 2 W TrustZone pair, build `pico2-composite`
+with `rp2350-composite-tz-bootstrap-mldsa-experimental` and
+`rp-composite-tz-ble-polling-experimental` for Secure, and
+`pico2w-composite-nonsecure` with `rp-composite-tz-nonsecure-ble`
+for Non-secure. Use the matching pair with a provisioned BLE bond.
+
+## RP2350 three-application image builds
+
+From the repository root, run `python3 scripts/build-rp2350-images.py <group>`.
+Groups are `pico2-arm`, `pico2w-arm`, `pico2-riscv`, `pico2w-riscv`, and
+`rp2350-zero` (2 MiB flash). Install the target tools described above and
+`elf2uf2-rs`. Set `MANEKEY_MBEDTLS_SOURCE` to the verified Mbed TLS 3.6.7
+source tree and supply NVRAM for Pico 2 W. The Pico 2 W RISC-V PMP user
+build also needs the Rust 1.98.1 `rust-src` component. The Product builds
+workflow pins these inputs and builds all five groups.
+
+Outputs are under `target/rp2350-images/<group>/`. Single-image profiles
+produce UF2 and ELF files, with UF2 writes checked against the application
+flash range. The `pico2-arm-3ap-dual-bootstrap` profile supports physical
+OpenPGP PIN setup and OpenPGP Ed25519. Split TrustZone and Pico 2 W PMP
+profiles produce matching ELF pairs. Add `--include-initialization` to the
+`pico2-arm` command for an empty-device provisioning image.
+Actions build checks leave these outputs on the runner.

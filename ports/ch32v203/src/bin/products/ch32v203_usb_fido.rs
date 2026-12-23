@@ -1,3 +1,14 @@
+
+
+
+
+
+
+
+
+
+
+
 #![no_std]
 #![no_main]
 
@@ -24,8 +35,9 @@ use manekey::ctaphid::{
 #[cfg(feature = "dual-task")]
 use manekey_ch32v203::fido::{
     Ch32LocalTrustedWorker, Ch32MailboxEndpoint, SelectedCtaphid, selected_ctaphid,
-    selected_dispatcher,
 };
+#[cfg(all(feature = "dual-task", not(feature = "flash-managed-keys")))]
+use manekey_ch32v203::fido::selected_dispatcher;
 #[cfg(not(feature = "dual-task"))]
 use manekey_ch32v203::fido::{SelectedCtaphid, selected_ctaphid};
 use manekey_ch32v203::product::{selected_product_string, selected_serial_string};
@@ -38,9 +50,12 @@ static MAILBOX_ENDPOINT: Ch32MailboxEndpoint = Ch32MailboxEndpoint::new();
 #[cfg(not(feature = "dual-task"))]
 static mut CTAPHID: SelectedCtaphid = selected_ctaphid();
 
-#[cfg(feature = "dual-task")]
-static mut TRUSTED_WORKER: Ch32LocalTrustedWorker =
-    Ch32LocalTrustedWorker::new(selected_dispatcher());
+#[cfg(all(feature = "dual-task", not(feature = "flash-managed-keys")))]
+static mut TRUSTED_WORKER: core::mem::MaybeUninit<Ch32LocalTrustedWorker> =
+    core::mem::MaybeUninit::new(Ch32LocalTrustedWorker::new(selected_dispatcher()));
+#[cfg(all(feature = "dual-task", feature = "flash-managed-keys"))]
+static mut TRUSTED_WORKER: core::mem::MaybeUninit<Ch32LocalTrustedWorker> =
+    core::mem::MaybeUninit::uninit();
 
 #[cfg(feature = "dual-task")]
 static mut CTAPHID: SelectedCtaphid = selected_ctaphid(&MAILBOX_ENDPOINT);
@@ -67,6 +82,12 @@ async fn main(_spawner: embassy_executor::Spawner) {
 
     #[cfg(feature = "up-gpio-pa0")]
     let _pa0_button = Input::new(p.PA0, Pull::Up);
+
+    #[cfg(all(feature = "dual-task", feature = "flash-managed-keys"))]
+
+    unsafe {
+        Ch32LocalTrustedWorker::initialize_at(core::ptr::addr_of_mut!(TRUSTED_WORKER).cast());
+    }
 
     let driver = Driver::new(p.USBD, Irqs, p.PA12, p.PA11);
 
@@ -110,6 +131,9 @@ async fn main(_spawner: embassy_executor::Spawner) {
             hid.ready().await;
             match hid.read(&mut report).await {
                 Ok(CTAPHID_REPORT_SIZE) => {
+
+
+
                     let ctaphid = unsafe { &mut *core::ptr::addr_of_mut!(CTAPHID) };
                     if let Some(response) = ctaphid.handle_hid_report(report) {
                         let _ = write_response(&mut hid, response).await;
@@ -132,12 +156,16 @@ async fn main(_spawner: embassy_executor::Spawner) {
             hid.ready().await;
             let response = match select(hid.read(&mut report), Timer::after_millis(100)).await {
                 Either::First(Ok(CTAPHID_REPORT_SIZE)) => {
+
+
+
                     let ctaphid = unsafe { &mut *core::ptr::addr_of_mut!(CTAPHID) };
                     ctaphid.handle_hid_report(report)
                 }
                 Either::First(Ok(_)) | Either::First(Err(ReadError::Disabled)) => continue,
                 Either::First(Err(_)) => continue,
                 Either::Second(()) => {
+
                     let ctaphid = unsafe { &mut *core::ptr::addr_of_mut!(CTAPHID) };
                     ctaphid.poll_hid()
                 }
@@ -164,5 +192,9 @@ async fn main(_spawner: embassy_executor::Spawner) {
 
 #[cfg(feature = "dual-task")]
 fn pump_trusted_worker() {
-    unsafe { &mut *core::ptr::addr_of_mut!(TRUSTED_WORKER) }.pump(&MAILBOX_ENDPOINT);
+
+
+
+    unsafe { &mut *core::ptr::addr_of_mut!(TRUSTED_WORKER).cast::<Ch32LocalTrustedWorker>() }
+        .pump(&MAILBOX_ENDPOINT);
 }

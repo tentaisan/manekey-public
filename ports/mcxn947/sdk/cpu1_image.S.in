@@ -1,0 +1,6 @@
+.section .rodata.manekey_cpu1_image, "a", %progbits
+.balign 4
+.global manekey_cpu1_image_start, manekey_cpu1_image_end
+manekey_cpu1_image_start:
+.incbin "@MANEKEY_CPU1_IMAGE@"
+manekey_cpu1_image_end:

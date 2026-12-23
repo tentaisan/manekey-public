@@ -1,3 +1,4 @@
+
 // Portions derived from embassy-stm32/src/rng.rs at
 // b12a6d9efcd2711037abca1b63a661a9ef726444 (Embassy).
 // Copyright (c) Embassy project contributors
@@ -38,11 +39,15 @@ fn TIM2() {
     }
 }
 
+
+
 /// Initialize Secure service resources before NS handoff; no DMA driver is enabled.
 ///
 /// # Safety
 /// Call once after memory attribution and HSI16 UART setup; exclusively own timer, RNG, HASH, GPIO, clocks and FP/IRQ policy.
 pub unsafe fn initialize() {
+
+
     unsafe {
         let nsacr = 0xe000_ed8c as *mut u32;
         core::ptr::write_volatile(nsacr, core::ptr::read_volatile(nsacr) | (3 << 10));
@@ -68,6 +73,7 @@ pub unsafe fn initialize() {
     unsafe {
         secure_hash::initialize();
     }
+
 
     rcc.apb1enr1().modify(|r| r.set_tim2en(true));
     let _ = rcc.apb1enr1().read();
@@ -206,6 +212,7 @@ impl PinUvAuthTokenClock for SecureClock {
             let mut wraps = TZ_CLOCK_WRAPS.load(Ordering::Relaxed);
             let mut ticks = timer().cnt().read();
 
+
             if timer().sr().read().uif() {
                 timer().sr().modify(|r| r.set_uif(false));
                 wraps = wraps.wrapping_add(1);
@@ -219,6 +226,11 @@ impl PinUvAuthTokenClock for SecureClock {
 impl manekey::user_interface::UiClock for SecureClock {
     fn now(&mut self) -> u64 {
         self.now_ms()
+    }
+}
+impl manekey::authorization::AuthorizationClock for SecureClock {
+    fn now_ms(&self) -> u64 {
+        PinUvAuthTokenClock::now_ms(self)
     }
 }
 pub struct SecureButton;
@@ -269,6 +281,7 @@ impl EntropySource for SecureEntropy {
     }
 }
 
+
 /// Secure-alias media adapter; caller reserves declared pages and excludes concurrent Flash/DMA owners.
 /// No option bytes are programmed; plaintext media provides no rollback or physical secure-erasure guarantee.
 pub struct PrivateFlash;
@@ -279,8 +292,18 @@ impl PrivateFlash {
         }
         Ok(FLASH_ALIAS + address)
     }
+    #[cfg(feature = "composite-media-candidate")]
+    fn composite_range(address: u32, len: usize) -> Result<u32, ()> {
+        if !crate::flash_layout::composite_range(address, len) {
+            return Err(());
+        }
+        Ok(FLASH_ALIAS + address)
+    }
     pub fn blocking_read(&mut self, address: u32, bytes: &mut [u8]) -> Result<(), ()> {
         let pointer = Self::range(address, bytes.len())?;
+        Self::read_pointer(pointer, bytes)
+    }
+    fn read_pointer(pointer: u32, bytes: &mut [u8]) -> Result<(), ()> {
         for (index, byte) in bytes.iter_mut().enumerate() {
             *byte = unsafe { core::ptr::read_volatile((pointer + index as u32) as *const u8) };
         }
@@ -322,6 +345,9 @@ impl PrivateFlash {
     }
     pub fn blocking_erase(&mut self, from: u32, to: u32) -> Result<(), ()> {
         Self::range(from, to.checked_sub(from).ok_or(())? as usize)?;
+        Self::erase_checked(from, to)
+    }
+    fn erase_checked(from: u32, to: u32) -> Result<(), ()> {
         if from % 8192 != 0 || to % 8192 != 0 {
             return Err(());
         }
@@ -345,6 +371,9 @@ impl PrivateFlash {
     }
     pub fn blocking_write(&mut self, address: u32, bytes: &[u8]) -> Result<(), ()> {
         let pointer = Self::range(address, bytes.len())?;
+        Self::write_checked(address, pointer, bytes)
+    }
+    fn write_checked(address: u32, pointer: u32, bytes: &[u8]) -> Result<(), ()> {
         if address % 16 != 0 || bytes.len() % 16 != 0 {
             return Err(());
         }
@@ -369,5 +398,23 @@ impl PrivateFlash {
         })();
         flash().seccr().write(|r| r.set_lock(true));
         result
+    }
+}
+
+
+#[cfg(feature = "composite-media-candidate")]
+pub struct CompositeFlash;
+#[cfg(feature = "composite-media-candidate")]
+impl CompositeFlash {
+    pub fn blocking_read(&mut self, address: u32, bytes: &mut [u8]) -> Result<(), ()> {
+        PrivateFlash::read_pointer(PrivateFlash::composite_range(address, bytes.len())?, bytes)
+    }
+    pub fn blocking_erase(&mut self, from: u32, to: u32) -> Result<(), ()> {
+        PrivateFlash::composite_range(from, to.checked_sub(from).ok_or(())? as usize)?;
+        PrivateFlash::erase_checked(from, to)
+    }
+    pub fn blocking_write(&mut self, address: u32, bytes: &[u8]) -> Result<(), ()> {
+        let pointer = PrivateFlash::composite_range(address, bytes.len())?;
+        PrivateFlash::write_checked(address, pointer, bytes)
     }
 }

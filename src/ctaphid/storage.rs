@@ -1,12 +1,19 @@
+#[cfg(feature = "object-snapshot-heap")]
+extern crate alloc;
+
+
+pub use crate::application::pages::{
+    FLASH_SECTOR_SIZE, STORAGE_PAGE_COMMIT_MARKER, STORAGE_PAGE_COMMIT_OFFSET, STORAGE_PAGE_COUNT,
+    mark_storage_page_committed,
+};
 use crate::ctaphid::credential::{CredentialRecord, RECORD_LEN, V5_RECORD_LEN, V6_RECORD_LEN};
 
-pub const FLASH_SECTOR_SIZE: usize = if cfg!(feature = "storage-page-1k") {
-    1024
-} else {
-    4096
-};
 
-pub const STORAGE_PAGE_COUNT: usize = 2;
+
+
+
+
+
 
 const PAGE_MAGIC: [u8; 4] = *b"FDS2";
 const PAGE_FORMAT_VERSION: u8 = 7;
@@ -18,64 +25,214 @@ const PAGE_SEQUENCE_OFFSET: usize = 8;
 const PAGE_CHECKSUM_OFFSET: usize = 12;
 const PAGE_HEADER_LEN: usize = 20;
 
-pub const STORAGE_PAGE_COMMIT_MARKER: [u8; 4] = *b"CMIT";
 
-pub const STORAGE_PAGE_COMMIT_OFFSET: usize = 16;
-
-/// Marks bytes in memory only; does not validate a page or establish durable persistence.
-pub fn mark_storage_page_committed(page: &mut [u8]) -> Result<(), StorageError> {
-    let end = STORAGE_PAGE_COMMIT_OFFSET
-        .checked_add(STORAGE_PAGE_COMMIT_MARKER.len())
-        .ok_or(StorageError::WriteFailed)?;
-    let marker = page
-        .get_mut(STORAGE_PAGE_COMMIT_OFFSET..end)
-        .ok_or(StorageError::WriteFailed)?;
-    marker.copy_from_slice(&STORAGE_PAGE_COMMIT_MARKER);
+pub fn check_page_schema(page: &[u8; FLASH_SECTOR_SIZE]) -> Result<(), StorageError> {
+    if page[..4] == PAGE_MAGIC
+        && ![
+            PAGE_FORMAT_VERSION,
+            V6_PAGE_FORMAT_VERSION,
+            V5_PAGE_FORMAT_VERSION,
+        ]
+        .contains(&page[PAGE_VERSION_OFFSET])
+    {
+        return Err(StorageError::ReadFailed);
+    }
     Ok(())
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 const PAGE_COMMIT_MARKER: [u8; 4] = STORAGE_PAGE_COMMIT_MARKER;
 const PAGE_COMMIT_OFFSET: usize = STORAGE_PAGE_COMMIT_OFFSET;
 
+
+
+
 pub const MAX_RECORDS: usize = (FLASH_SECTOR_SIZE - PAGE_HEADER_LEN) / RECORD_LEN;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StorageError {
-    ReadFailed,
+pub use crate::application::pages::{StorageBackend, StorageError};
 
-    WriteFailed,
-}
 
-/// Page media contract; adapters own write/commit ordering, durability, exclusion and protection.
-pub trait StorageBackend {
-    fn read_page(
-        &mut self,
-        page: usize,
-        buf: &mut [u8; FLASH_SECTOR_SIZE],
-    ) -> Result<(), StorageError>;
-
-    fn write_page(
-        &mut self,
-        page: usize,
-        buf: &[u8; FLASH_SECTOR_SIZE],
-    ) -> Result<(), StorageError>;
-
-    fn commit_page(&mut self, page: usize) -> Result<(), StorageError>;
-
-    fn clear_pages(&mut self) -> Result<(), StorageError>;
-}
 
 /// RAM-only pages without persistence or hardware credential isolation.
 pub struct StubStorage {
     pages: [[u8; FLASH_SECTOR_SIZE]; STORAGE_PAGE_COUNT],
+
+
+
+
 }
 
 impl StubStorage {
+
+    pub fn initialize_in_place(destination: &mut core::mem::MaybeUninit<Self>) -> &mut Self {
+        let pointer = destination.as_mut_ptr();
+
+        unsafe {
+            core::ptr::addr_of_mut!((*pointer).pages).write_bytes(0xff, 1);
+
+
+
+
+            let initialized = destination.assume_init_mut();
+            #[cfg(not(test))]
+            let Self { pages: _ } = initialized;
+
+
+
+
+
+
+            initialized
+        }
+    }
+
+
     pub const fn new() -> Self {
         Self {
             pages: [[0xff; FLASH_SECTOR_SIZE]; STORAGE_PAGE_COUNT],
+
+
+
+
         }
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 }
 
 impl StorageBackend for StubStorage {
@@ -97,11 +254,24 @@ impl StorageBackend for StubStorage {
         let target = self.pages.get_mut(page).ok_or(StorageError::WriteFailed)?;
         *target = [0xff; FLASH_SECTOR_SIZE];
 
+
+
+
+
+
+
+
         target.copy_from_slice(buf);
         Ok(())
     }
 
     fn commit_page(&mut self, page: usize) -> Result<(), StorageError> {
+
+
+
+
+
+
         let target = self.pages.get_mut(page).ok_or(StorageError::WriteFailed)?;
         mark_storage_page_committed(target)
     }
@@ -125,19 +295,102 @@ struct PageState {
     sequence: u32,
 }
 
+
+
+
+
+
 /// Plaintext CRC journal with legacy decoding; no inherent authentication or rollback protection.
 pub struct Storage<B: StorageBackend> {
     backend: B,
     page: [u8; FLASH_SECTOR_SIZE],
 }
 
+
+#[cfg(feature = "object-snapshot-heap")]
+pub struct TemporaryHeapStorage<B: StorageBackend>(alloc::boxed::Box<Storage<B>>);
+
+#[cfg(feature = "object-snapshot-heap")]
+impl<B: StorageBackend> TemporaryHeapStorage<B> {
+    pub fn try_new(backend: B) -> Option<Self> {
+        Self::try_new_with_allocator(backend, |layout| unsafe { alloc::alloc::alloc(layout) })
+    }
+
+    fn try_new_with_allocator(
+        backend: B,
+        allocate: impl FnOnce(core::alloc::Layout) -> *mut u8,
+    ) -> Option<Self> {
+        use alloc::{alloc::Layout, boxed::Box};
+        let layout = Layout::new::<Storage<B>>();
+        let pointer = allocate(layout).cast::<core::mem::MaybeUninit<Storage<B>>>();
+        if pointer.is_null() {
+            return None;
+        }
+
+        let mut slot = unsafe { Box::from_raw(pointer) };
+        Storage::initialize_in_place(&mut slot, |destination| destination.write(backend));
+        Some(Self(unsafe { slot.assume_init() }))
+    }
+}
+
+#[cfg(feature = "object-snapshot-heap")]
+impl<B: StorageBackend> core::ops::Deref for TemporaryHeapStorage<B> {
+    type Target = Storage<B>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[cfg(feature = "object-snapshot-heap")]
+impl<B: StorageBackend> core::ops::DerefMut for TemporaryHeapStorage<B> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+#[cfg(feature = "object-snapshot-heap")]
+impl<B: StorageBackend> Drop for TemporaryHeapStorage<B> {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.0.page.zeroize();
+    }
+}
+
 impl<B: StorageBackend> Storage<B> {
+
+    pub fn initialize_in_place(
+        destination: &mut core::mem::MaybeUninit<Self>,
+        initialize: impl for<'s> FnOnce(&'s mut core::mem::MaybeUninit<B>) -> &'s mut B,
+    ) -> &mut Self {
+        let pointer = destination.as_mut_ptr();
+
+        let backend = unsafe {
+            &mut *core::ptr::addr_of_mut!((*pointer).backend).cast::<core::mem::MaybeUninit<B>>()
+        };
+        let expected = backend.as_mut_ptr();
+        assert!(
+            core::ptr::eq(initialize(backend), expected),
+            "initializer returned another backend"
+        );
+        unsafe {
+            core::ptr::addr_of_mut!((*pointer).page).write_bytes(0xff, 1);
+            let initialized = destination.assume_init_mut();
+            let Self {
+                backend: _,
+                page: _,
+            } = initialized;
+            initialized
+        }
+    }
+
+
     pub const fn new(backend: B) -> Self {
         Self {
             backend,
             page: [0xff; FLASH_SECTOR_SIZE],
         }
     }
+
 
     /// Convenience lookup; absence, invalid records and storage errors all return None.
     pub fn load_record(&mut self, index: usize) -> Option<CredentialRecord> {
@@ -148,6 +401,9 @@ impl<B: StorageBackend> Storage<B> {
         self.load_active_page().ok()?;
         CredentialRecord::decode(self.record_bytes(index))
     }
+
+
+
 
     /// Returns storage errors separately instead of collapsing them to None.
     pub fn load_record_checked(
@@ -175,6 +431,25 @@ impl<B: StorageBackend> Storage<B> {
         Ok(record)
     }
 
+
+
+    pub(crate) fn for_each_record_checked<E>(
+        &mut self,
+        map_error: impl Fn(StorageError) -> E,
+        mut visit: impl FnMut(CredentialRecord) -> Result<(), E>,
+    ) -> Result<(), E> {
+        for index in 0..MAX_RECORDS {
+            if let Some(record) = self.load_record_checked(index).map_err(&map_error)? {
+                visit(record)?;
+            }
+        }
+        Ok(())
+    }
+
+
+
+
+
     pub fn save_record(
         &mut self,
         index: usize,
@@ -184,18 +459,23 @@ impl<B: StorageBackend> Storage<B> {
             return Err(StorageError::WriteFailed);
         }
 
-        let state = self.load_active_page()?;
+        let state = self.load_writable_page()?;
         record.encode(self.record_bytes_mut(index));
 
         self.commit_page(state)
     }
+
+
+
+
+
 
     pub fn delete_record(&mut self, index: usize) -> Result<bool, StorageError> {
         if index >= MAX_RECORDS {
             return Err(StorageError::WriteFailed);
         }
 
-        let state = self.load_active_page()?;
+        let state = self.load_writable_page()?;
         if CredentialRecord::decode(self.record_bytes(index)).is_none() {
             return Ok(false);
         }
@@ -204,6 +484,7 @@ impl<B: StorageBackend> Storage<B> {
         self.commit_page(state)?;
         Ok(true)
     }
+
 
     fn commit_page(&mut self, state: PageState) -> Result<(), StorageError> {
         let target_page = match state.source {
@@ -219,21 +500,56 @@ impl<B: StorageBackend> Storage<B> {
         let sequence = state.sequence.wrapping_add(1);
 
         write_page_header(&mut self.page, sequence);
-        self.backend.write_page(target_page, &self.page)?;
-        self.backend.commit_page(target_page)?;
+        let result = self
+            .backend
+            .write_page(target_page, &self.page)
+            .and_then(|()| self.backend.commit_page(target_page));
+        if result.is_err() {
+            let _ = self.backend.cancel_page();
+        }
+        result?;
 
         Ok(())
     }
 
+
+
+
     pub fn first_empty_record_index(&mut self) -> Option<usize> {
+        self.first_empty_record_index_checked().ok().flatten()
+    }
+
+    pub fn first_empty_record_index_checked(&mut self) -> Result<Option<usize>, StorageError> {
+        self.load_writable_page()?;
         for index in 0..MAX_RECORDS {
-            if self.load_record(index).is_none() {
-                return Some(index);
+            if self.record_bytes(index).iter().all(|b| *b == 0xff) {
+                return Ok(Some(index));
             }
         }
-
-        None
+        Ok(None)
     }
+    fn load_writable_page(&mut self) -> Result<PageState, StorageError> {
+        let state = self.load_active_page()?;
+        if matches!(state.source, PageSource::Empty) {
+            for page in 0..STORAGE_PAGE_COUNT {
+                self.backend.read_page(page, &mut self.page)?;
+                if self.page.iter().any(|b| *b != 0xff) {
+                    return Err(StorageError::ReadFailed);
+                }
+            }
+        } else {
+            for index in 0..MAX_RECORDS {
+                let bytes = self.record_bytes(index);
+                if bytes.iter().any(|b| *b != 0xff) && CredentialRecord::decode(bytes).is_none() {
+                    return Err(StorageError::ReadFailed);
+                }
+            }
+        }
+        Ok(state)
+    }
+
+
+
 
     /// Clears through the backend; this is not a physical secure-erase guarantee.
     pub fn debug_clear(&mut self) -> Result<(), StorageError> {
@@ -244,11 +560,13 @@ impl<B: StorageBackend> Storage<B> {
 
     fn load_active_page(&mut self) -> Result<PageState, StorageError> {
         self.backend.read_page(0, &mut self.page)?;
+        let page_zero_blank = self.page.iter().all(|b| *b == 255);
         let page_zero = validate_page(&self.page);
         let v6_page_zero = validate_v6_page(&self.page);
         let v5_page_zero = validate_v5_page(&self.page);
 
         self.backend.read_page(1, &mut self.page)?;
+        let page_one_blank = self.page.iter().all(|b| *b == 255);
         let page_one = validate_page(&self.page);
         let v6_page_one = validate_v6_page(&self.page);
         let v5_page_one = validate_v5_page(&self.page);
@@ -277,6 +595,18 @@ impl<B: StorageBackend> Storage<B> {
         };
         if let Some(state) = current {
             return Ok(state);
+        }
+
+        if cfg!(feature = "storage-current-only") {
+
+            if !page_zero_blank || !page_one_blank {
+                return Err(StorageError::ReadFailed);
+            }
+            self.page.fill(255);
+            return Ok(PageState {
+                source: PageSource::Empty,
+                sequence: 0,
+            });
         }
 
         let v6 = newest_page(v6_page_zero, v6_page_one);
@@ -324,22 +654,27 @@ impl<B: StorageBackend> Storage<B> {
     }
 
     fn migrate_v5_records(&mut self, source_offset: usize) -> Result<(), StorageError> {
+
         let legacy_slots = (FLASH_SECTOR_SIZE - source_offset) / V5_RECORD_LEN;
         for index in MAX_RECORDS..legacy_slots {
             let start = source_offset + index * V5_RECORD_LEN;
             let legacy: &[u8; V5_RECORD_LEN] = self.page[start..start + V5_RECORD_LEN]
                 .try_into()
                 .expect("legacy record is within one storage page");
-            if CredentialRecord::decode_v5(legacy).is_some() {
+            if legacy.iter().any(|b| *b != 0xff) {
                 return Err(StorageError::ReadFailed);
             }
         }
+
 
         for index in (0..MAX_RECORDS).rev() {
             let start = source_offset + index * V5_RECORD_LEN;
             let mut encoded = [0u8; V5_RECORD_LEN];
             encoded.copy_from_slice(&self.page[start..start + V5_RECORD_LEN]);
             let record = CredentialRecord::decode_v5(&encoded);
+            if record.is_none() && encoded.iter().any(|b| *b != 0xff) {
+                return Err(StorageError::ReadFailed);
+            }
             self.record_bytes_mut(index).fill(0xff);
             if let Some(record) = record {
                 record.encode(self.record_bytes_mut(index));
@@ -357,6 +692,9 @@ impl<B: StorageBackend> Storage<B> {
             let mut encoded = [0u8; V6_RECORD_LEN];
             encoded.copy_from_slice(&self.page[start..start + V6_RECORD_LEN]);
             let record = CredentialRecord::decode_v6(&encoded);
+            if record.is_none() && encoded.iter().any(|b| *b != 0xff) {
+                return Err(StorageError::ReadFailed);
+            }
             self.record_bytes_mut(index).fill(0xff);
             if let Some(record) = record {
                 record.encode(self.record_bytes_mut(index));
@@ -380,6 +718,21 @@ impl<B: StorageBackend> Storage<B> {
             .expect("record offset is bounded by MAX_RECORDS")
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 fn record_offset(index: usize) -> usize {
     PAGE_HEADER_LEN + index * RECORD_LEN
@@ -456,6 +809,10 @@ fn is_v5_legacy_page(page: &[u8; FLASH_SECTOR_SIZE]) -> bool {
     .is_some()
 }
 
+
+
+
+
 fn page_checksum(sequence: u32, payload: &[u8]) -> u32 {
     page_checksum_for_version(PAGE_FORMAT_VERSION, sequence, payload)
 }
@@ -484,9 +841,11 @@ fn crc32_update(mut crc: u32, byte: u8) -> u32 {
     crc
 }
 
+
 pub type DefaultStorage = Storage<StubStorage>;
 
 impl DefaultStorage {
+
     pub fn stub() -> Self {
         Self::new(StubStorage::new())
     }

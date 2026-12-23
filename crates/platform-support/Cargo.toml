@@ -1,0 +1,98 @@
+[package]
+name = "manekey-platform-support"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+guarded-storage = ["dep:manekey"]
+default = []
+compose = ["dep:manekey"]
+compose-fido = ["compose"]
+compose-piv = ["compose", "piv-only"]
+compose-openpgp = ["compose", "openpgp-only"]
+boxed-ap-owner = ["compose"]
+piv-only = ["dep:manekey", "manekey/piv-p256", "manekey/object-transactions"]
+openpgp-only = ["dep:manekey", "manekey/openpgp-software"]
+openpgp-ecc-only = ["openpgp-only", "dep:zeroize"]
+composite = ["piv-only", "openpgp-only"]
+composite-shared-snapshot = ["composite", "dep:zeroize"]
+composite-blank-3ap = ["composite-shared-snapshot", "manekey/object-mailbox"]
+composite-shared-snapshot-piv-rsa = ["composite-shared-snapshot"]
+composite-media = ["composite-shared-snapshot", "piv-media", "openpgp-media"]
+maintenance = ["dep:manekey", "dep:zeroize", "dep:embassy-sync"]
+composite-batch-maintenance = ["maintenance"]
+composite-setup-usb = ["composite-batch-maintenance", "dep:embassy-usb", "dep:embassy-time", "dep:embassy-futures"]
+maintenance-usb = ["maintenance", "dep:embassy-usb"]
+maintenance-polling-usb = ["maintenance", "manekey/usb-device-transport", "dep:usb-device"]
+gpio-i2c = []
+embassy-time = ["dep:embassy-time"]
+object-media = ["dep:manekey", "manekey/key-wrap", "dep:zeroize"]
+object-snapshot-heap = ["object-media", "manekey/object-snapshot-heap"]
+mldsa-heap-budget-test = ["object-snapshot-heap", "manekey/object-snapshot-wrapped-owned-load-experimental", "manekey/object-transactions", "dep:manekey-mldsa-native"]
+object-snapshot-compact-experimental = ["object-snapshot-heap"]
+pin-journal-transient-heap = ["object-snapshot-heap", "manekey/pin-journal-transient-heap"]
+u575-heap-rsa-test = ["composite-media", "object-snapshot-heap", "manekey/object-snapshot-all-heap", "manekey/object-mailbox", "dep:manekey-mbedtls-rsa"]
+nrf-candidate-piv-rsa-test = ["u575-heap-rsa-test"]
+cooperative-rsa-integration-experimental = ["composite", "dep:manekey-mbedtls-rsa", "manekey-mbedtls-rsa/cooperative-provider", "manekey-mbedtls-rsa/experimental-exp-mod-core", "dep:zeroize"]
+f411-owner-wide-host-test = ["u575-heap-rsa-test", "manekey/privileged-ccid-owner-host-test"]
+piv-media = ["object-media", "manekey/piv-p256"]
+openpgp-media = ["object-media", "manekey/openpgp-software"]
+openpgp-ecc-media = ["openpgp-media"]
+object-media-alloc = ["object-media", "manekey/object-backend-alloc"]
+fido-media = ["object-media", "manekey/object-mailbox"]
+compact-journal-experimental = ["fido-media", "manekey/object-pages-compact-experimental", "manekey/boundary-lease"]
+copy-journal-heap-scratch = ["object-snapshot-heap", "manekey/object-journal-heap-scratch"]
+managed-key-heap-page-test = ["object-snapshot-heap", "manekey/managed-key-heap-page"]
+critical-section-atomics = ["manekey?/critical-section-atomics"]
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+optional = true
+
+[dependencies.manekey-mbedtls-rsa]
+path = "../crypto/mbedtls-rsa"
+optional = true
+
+[dependencies.manekey-mldsa-native]
+path = "../crypto/mldsa-native"
+features = ["heap-scratch"]
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
+[dependencies.embassy-time]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+optional = true
+
+[dependencies.embassy-futures]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+optional = true
+
+[dependencies.embassy-sync]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+optional = true
+
+[dependencies.embassy-usb]
+git = "https://github.com/embassy-rs/embassy"
+branch = "main"
+optional = true
+
+[dependencies.usb-device]
+version = "0.3"
+optional = true
+
+[target."cfg(not(target_os = \"none\"))"]

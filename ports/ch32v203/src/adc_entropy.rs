@@ -1,5 +1,7 @@
+
+
 use ch32_hal::{Peri, pac, peripherals};
-use manekey::ctaphid::entropy::{EntropyError, EntropySource, SampleConditioner, SampleHealth};
+use manekey::ctaphid::entropy::{EntropyError, EntropySource, SampleHealth, condition_adc_samples};
 
 /// Unqualified ADC noise source; conditioning/gross-failure checks do not establish min-entropy.
 /// Caller exclusively reserves ADC1/temperature/Vref and keeps PCLK2 within the configured ADC clock limit.
@@ -9,6 +11,7 @@ pub struct AdcEntropy {
 
 impl AdcEntropy {
     pub fn new(adc: Peri<'static, peripherals::ADC1>) -> Result<Self, EntropyError> {
+
         pac::RCC
             .cfgr0()
             .modify(|r| r.set_adcpre(pac::rcc::vals::Adcpre::DIV8));
@@ -58,16 +61,9 @@ impl AdcEntropy {
     }
 
     pub(crate) fn collect_samples(output: &mut [u8; 32]) -> Result<SampleHealth, EntropyError> {
-        let mut hash = SampleConditioner::new();
-        let mut health = SampleHealth::new();
-        for _ in 0..1024 {
-            let temp = Self::sample(16)?;
-            let vref = Self::sample(17)?;
-            health.observe(u32::from(temp));
-            hash.update(&temp.to_le_bytes());
-            hash.update(&vref.to_le_bytes());
-        }
-        output.copy_from_slice(&hash.finish());
+        let (health, block) =
+            condition_adc_samples(1024, || Ok((Self::sample(16)?, [Self::sample(17)?])))?;
+        *output = block;
         Ok(health)
     }
 }
@@ -77,6 +73,7 @@ impl EntropySource for AdcEntropy {
         for chunk in output.chunks_mut(32) {
             let mut block = [0; 32];
             let health = self.collect(&mut block)?;
+
 
             health.check(1024, 64, 128..=896)?;
             chunk.copy_from_slice(&block[..chunk.len()]);

@@ -1,0 +1,22 @@
+[package]
+name = "manekey-atecc608-i2c"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[features]
+default = []
+gpio = ["manekey-platform-support/gpio-i2c"]
+
+[dependencies.manekey-atecc608]
+path = ".."
+
+[dependencies.manekey-platform-support]
+path = "../../../platform-support"
+default-features = false

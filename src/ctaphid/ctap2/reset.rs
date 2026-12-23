@@ -12,6 +12,15 @@ use crate::presence::UserPresence;
 
 use super::status;
 
+
+#[cfg_attr(
+    any(
+        feature = "ctaphid-small-message-buffers",
+        feature = "ctap-outlined-handlers",
+        feature = "experimental-ml-dsa-mldsa-native"
+    ),
+    inline(never)
+)]
 pub(super) fn reset_with_keys<
     'a,
     B: StorageBackend,
@@ -31,9 +40,28 @@ pub(super) fn reset_with_keys<
         buf[0] = status::INVALID_LENGTH;
         return &buf[..1];
     }
+    let admitted = pin_uv_auth.authorize_reset_request();
+    pin_uv_auth.finish_reset_request();
+    if !admitted {
+        buf[0] = status::NOT_ALLOWED;
+        return &buf[..1];
+    }
 
-    if !presence.wait_for_presence() {
+    let Ok(policy) = pin_uv_auth.policy_state() else {
+        buf[0] = status::OTHER;
+        return &buf[..1];
+    };
+    let condition = crate::presence::confirmation_condition(
+        crate::presence::PresenceReason::Reset,
+        policy.long_touch_reset,
+    );
+    if !presence.wait_for_confirmation(condition) {
         debug!("authenticatorReset user presence denied");
+        buf[0] = status::OPERATION_DENIED;
+        return &buf[..1];
+    }
+
+    if pin_uv_auth.prepare_reset_pin_uv_auth_state().is_err() {
         buf[0] = status::OPERATION_DENIED;
         return &buf[..1];
     }

@@ -1,11 +1,14 @@
 # Shared Implementation
 
 This directory provides the board-independent authentication implementation.
-Hardware access and firmware memory placement belong to the ports.
+It supports FIDO, PIV and OpenPGP Card. Hardware access and firmware
+memory placement belong to the ports.
 
 | Component | Responsibility |
 | --- | --- |
-| `ctaphid/` | CTAPHID, FIDO commands, PIN/UV, credentials, crypto interfaces and storage contracts |
+| `ctaphid/` | CTAPHID, FIDO commands, PIN/UV and credentials |
+| `piv/`, `openpgp/` | Smart-card applications and key operation interfaces |
+| `application/`, `crypto_service/` | Application storage, key management and cryptographic services |
 | `frontend/` | Transport-facing request handling and ingress arbitration |
 | `transport/` | USB, BLE and internal interconnect adapters |
 | `boundary/` | Trusted backend gateways, mailboxes and isolation interfaces |

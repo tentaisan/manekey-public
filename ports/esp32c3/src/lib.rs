@@ -1,5 +1,15 @@
 #![no_std]
 
+#[cfg(feature = "ap-ecc-composite")]
+#[path = "../../esp-common/src/ap_composite.rs"]
+pub mod ap_composite;
+#[cfg(feature = "ap-three-app-base")]
+#[path = "../../esp-common/src/chunk_uart.rs"]
+pub mod chunk_uart;
+#[cfg(feature = "ap-ecc-composite")]
+#[path = "../../esp-common/src/object_flash.rs"]
+pub mod object_flash;
+
 #[cfg(all(
     feature = "ml-dsa-fips204-backend",
     feature = "ml-dsa-mldsa-native-backend"
@@ -19,6 +29,7 @@ pub mod client_pin;
 #[path = "../../esp-common/src/crypto.rs"]
 pub mod crypto;
 
+
 #[path = "../../esp-common/src/entropy.rs"]
 pub mod entropy;
 pub mod fido;
@@ -36,6 +47,10 @@ pub mod mailbox;
 #[cfg(feature = "flash-managed-keys")]
 #[path = "../../esp-common/src/managed_key_storage.rs"]
 pub mod managed_key_storage;
+
+
+
+
 
 #[cfg(feature = "client-pin-flash")]
 #[path = "../../esp-common/src/pin_flash_storage.rs"]

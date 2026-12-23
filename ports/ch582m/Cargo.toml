@@ -1,0 +1,105 @@
+[package]
+name = "manekey-ch582m"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[workspace]
+
+[features]
+card-setup = ["manekey-platform-support/maintenance-polling-usb", "usb-device/control-buffer-256"]
+ble = ["dep:aes", "dep:cmac", "dep:p256", "manekey/p256-scalar-signing", "manekey/object-snapshot-small-bank-stack-publish"]
+task = ["ble"]
+pmp-user = ["manekey/riscv-ecall-small-buffers"]
+pmp = ["ble", "manekey/riscv-ecall-small-buffers"]
+
+[dependencies]
+critical-section = "1.2"
+static_cell = "2.1"
+usb-device = "=0.3.2"
+
+[dependencies.aes]
+version = "0.9"
+default-features = false
+features = ["zeroize"]
+optional = true
+
+[dependencies.cmac]
+version = "=0.8.0"
+default-features = false
+features = ["zeroize"]
+optional = true
+
+[dependencies.p256]
+version = "0.14"
+default-features = false
+features = ["ecdh"]
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+
+[dependencies.qingke]
+version = "0.7"
+features = ["v4", "critical-section-impl"]
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+features = ["storage-page-1k", "ctaphid-small-message-buffers", "trusted-no-private-request-copy", "usb-device-transport", "ctap1-disabled", "ctap2-no-client-pin", "ctap2-no-credential-management", "managed-key-heap-page", "object-snapshot-no-large-stack", "object-snapshot-prepare-inline", "object-snapshot-wrapped-owned-load-experimental", "critical-section-atomics"]
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+features = ["composite-media", "piv-media", "openpgp-ecc-media", "object-snapshot-heap", "boxed-ap-owner", "compose-piv", "compose-openpgp", "critical-section-atomics"]
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
+panic = "abort"
+
+[profile.usb-ble]
+inherits = "release"
+opt-level = "z"
+
+[profile.usb-ble.package.crypto-bigint]
+opt-level = 2
+
+[profile.usb-ble.package.p256]
+opt-level = 2
+
+[profile.usb-ble.package.primeorder]
+opt-level = 2
+
+[profile.usb-ble.package.elliptic-curve]
+opt-level = 2
+
+[profile.usb-ble.package.ecdsa]
+opt-level = 2
+
+[profile.usb-ble.package.aes]
+opt-level = 3
+
+[profile.usb-ble.package.aes-kw]
+opt-level = 3
+
+[[bin]]
+name = "ch582m-pmp-user"
+path = "src/pmp_user.rs"
+required-features = ["pmp-user"]
+
+[[bin]]
+name = "manekey-ch582m"
+path = "src/main.rs"

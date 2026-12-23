@@ -1,0 +1,110 @@
+--- a/library/rsa.c
++++ b/library/rsa.c
+@@ -2118,13 +2118,14 @@
+ /*
+  * Implementation of the PKCS#1 v2.1 RSAES-PKCS1-V1_5-DECRYPT function
+  */
+-int mbedtls_rsa_rsaes_pkcs1_v15_decrypt(mbedtls_rsa_context *ctx,
++static int rsa_v15_decrypt_progress(mbedtls_rsa_context *ctx,
+                                         int (*f_rng)(void *, unsigned char *, size_t),
+                                         void *p_rng,
+                                         size_t *olen,
+                                         const unsigned char *input,
+                                         unsigned char *output,
+-                                        size_t output_max_len)
++                                        size_t output_max_len,
++                                        int (*progress)(void *), void *progress_ctx)
+ {
+     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+     size_t ilen;
+@@ -2140,7 +2141,8 @@
+         return MBEDTLS_ERR_RSA_BAD_INPUT_DATA;
+     }
+ 
+-    ret = mbedtls_rsa_private(ctx, f_rng, p_rng, input, buf);
++    ret = manekey_mbedtls_rsa_private_progress(ctx, f_rng, p_rng, input, buf,
++                                                progress, progress_ctx);
+ 
+     if (ret != 0) {
+         goto cleanup;
+@@ -2154,6 +2156,28 @@
+ 
+     return ret;
+ }
++
++int mbedtls_rsa_rsaes_pkcs1_v15_decrypt(mbedtls_rsa_context *ctx,
++    int (*f_rng)(void *, unsigned char *, size_t), void *p_rng, size_t *olen,
++    const unsigned char *input, unsigned char *output, size_t output_max_len)
++{
++    return rsa_v15_decrypt_progress(ctx, f_rng, p_rng, olen, input, output,
++                                    output_max_len, NULL, NULL);
++}
++
++int manekey_rsa_v15_decrypt_progress(mbedtls_rsa_context *ctx,
++    int (*f_rng)(void *, unsigned char *, size_t), void *p_rng, size_t *olen,
++    const unsigned char *input, unsigned char *output, size_t output_max_len,
++    int (*progress)(void *), void *progress_ctx)
++{
++    int ret = rsa_v15_decrypt_progress(ctx, f_rng, p_rng, olen, input, output,
++                                       output_max_len, progress, progress_ctx);
++    if (ret != 0) {
++        mbedtls_platform_zeroize(output, output_max_len);
++        *olen = 0;
++    }
++    return ret;
++}
+ #endif /* MBEDTLS_PKCS1_V15 */
+ 
+ /*
+@@ -2502,13 +2526,14 @@
+ /*
+  * Do an RSA operation to sign the message digest
+  */
+-int mbedtls_rsa_rsassa_pkcs1_v15_sign(mbedtls_rsa_context *ctx,
++static int rsa_v15_sign_progress(mbedtls_rsa_context *ctx,
+                                       int (*f_rng)(void *, unsigned char *, size_t),
+                                       void *p_rng,
+                                       mbedtls_md_type_t md_alg,
+                                       unsigned int hashlen,
+                                       const unsigned char *hash,
+-                                      unsigned char *sig)
++                                      unsigned char *sig,
++                                      int (*progress)(void *), void *progress_ctx)
+ {
+     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+     unsigned char *sig_try = NULL, *verif = NULL;
+@@ -2547,7 +2572,8 @@
+         return MBEDTLS_ERR_MPI_ALLOC_FAILED;
+     }
+ 
+-    MBEDTLS_MPI_CHK(mbedtls_rsa_private(ctx, f_rng, p_rng, sig, sig_try));
++    MBEDTLS_MPI_CHK(manekey_mbedtls_rsa_private_progress(ctx, f_rng, p_rng, sig, sig_try,
++                                                         progress, progress_ctx));
+     MBEDTLS_MPI_CHK(mbedtls_rsa_public(ctx, sig_try, verif));
+ 
+     if (mbedtls_ct_memcmp(verif, sig, ctx->len) != 0) {
+@@ -2566,6 +2592,24 @@
+     }
+     return ret;
+ }
++
++int mbedtls_rsa_rsassa_pkcs1_v15_sign(mbedtls_rsa_context *ctx,
++    int (*f_rng)(void *, unsigned char *, size_t), void *p_rng,
++    mbedtls_md_type_t md_alg, unsigned int hashlen, const unsigned char *hash, unsigned char *sig)
++{
++    return rsa_v15_sign_progress(ctx, f_rng, p_rng, md_alg, hashlen, hash, sig, NULL, NULL);
++}
++
++int manekey_rsa_v15_sign_progress(mbedtls_rsa_context *ctx,
++    int (*f_rng)(void *, unsigned char *, size_t), void *p_rng,
++    mbedtls_md_type_t md_alg, unsigned int hashlen, const unsigned char *hash, unsigned char *sig,
++    int (*progress)(void *), void *progress_ctx)
++{
++    int ret = rsa_v15_sign_progress(ctx, f_rng, p_rng, md_alg, hashlen, hash, sig,
++                                    progress, progress_ctx);
++    if (ret != 0) mbedtls_platform_zeroize(sig, ctx->len);
++    return ret;
++}
+ #endif /* MBEDTLS_PKCS1_V15 */
+ 
+ /*

@@ -1,0 +1,84 @@
+[package]
+name = "manekey-samd21"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+readme = false
+
+[workspace]
+
+[features]
+fido-core = ["xiao_m0/usb", "dep:usb-device", "dep:manekey", "manekey-platform-support/object-media", "dep:usbd-hid", "dep:critical-section", "dep:cortex-m-rt", "dep:embedded-hal"]
+fido-adc = ["fido-core", "dep:zeroize"]
+adc-3ap = ["fido-adc", "dep:embedded-alloc", "cortex-m-rt/paint-stack", "manekey/usb-device-transport", "manekey/p256-scalar-signing", "manekey/ctap1-disabled", "manekey/ctap2-no-client-pin", "manekey/ctap2-no-credential-management", "manekey/managed-key-heap-page", "manekey/object-snapshot-no-large-stack", "manekey/object-snapshot-wrapped-owned-load-experimental", "manekey-platform-support/composite-media", "manekey-platform-support/openpgp-ecc-media", "manekey-platform-support/object-snapshot-heap", "manekey-platform-support/boxed-ap-owner", "manekey-platform-support/compose-piv", "manekey-platform-support/compose-openpgp"]
+adc-3ap-setup = ["adc-3ap", "manekey-platform-support/maintenance-polling-usb", "usb-device/control-buffer-256"]
+adc-3ap-task = ["adc-3ap", "manekey/single-core-task-transport"]
+
+[dependencies]
+panic-halt = "1"
+
+[dependencies.xiao_m0]
+git = "https://github.com/atsamd-rs/atsamd.git"
+rev = "483459c610566717761233769aae000b74ad843e"
+
+[dependencies.cortex-m]
+version = "0.7"
+features = ["critical-section-single-core"]
+
+[dependencies.usb-device]
+version = "=0.3.2"
+optional = true
+
+[dependencies.manekey-platform-support]
+path = "../../crates/platform-support"
+default-features = false
+optional = true
+
+[dependencies.zeroize]
+version = "1"
+default-features = false
+optional = true
+
+[dependencies.embedded-hal]
+version = "0.2"
+features = ["unproven"]
+optional = true
+
+[dependencies.manekey]
+path = "../.."
+default-features = false
+features = ["ctaphid-small-message-buffers", "trusted-no-private-request-copy", "storage-page-1k", "critical-section-atomics"]
+optional = true
+
+[dependencies.usbd-hid]
+version = "=0.10.2"
+optional = true
+
+[dependencies.critical-section]
+version = "1.2"
+optional = true
+
+[dependencies.cortex-m-rt]
+version = "0.7"
+optional = true
+
+[dependencies.embedded-alloc]
+version = "0.7"
+default-features = false
+features = ["llff"]
+optional = true
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+panic = "abort"
+
+[[bin]]
+name = "samd21_usb_3ap"
+path = "src/bin/samd21_usb_3ap.rs"
+required-features = ["adc-3ap"]

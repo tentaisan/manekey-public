@@ -5,7 +5,6 @@ use crate::{Q, ZETA};
 
 // Some arith routines leverage dilithium https://github.com/PQClean/PQClean/tree/master/crypto_sign
 
-
 // # Algorithm 43 `BitRev8()` is not implemented; zetas are pulled from pre-computed table
 // `ZETA_TABLE_MONT`; see below (near end)
 
@@ -24,11 +23,9 @@ pub(crate) use ensure; // make available throughout crate
 
 
 
-
 pub(crate) fn is_in_range(w: &R, lo: i32, hi: i32) -> bool {
     w.0.iter().all(|&e| (e >= -lo) && (e <= hi)) // success is CT, failure vartime
 }
-
 
 
 // The input and intermediate ranges must satisfy the reduction bounds below.
@@ -57,7 +54,6 @@ pub(crate) const fn partial_reduce64(a: i64) -> i32 {
 
 
 
-
 // Considering the positive case for `a`, bits 23 and above can be loosely
 // viewed as the 'number of Q' contained within `a` (with some rounding-down
 // error). So, increment these bits and then subtract off the corresponding
@@ -70,7 +66,6 @@ pub(crate) const fn partial_reduce32(a: i32) -> i32 {
     res
 }
 
-
 pub(crate) const fn full_reduce32(a: i32) -> i32 {
     debug_assert!(a.abs() < 2_143_289_344, "full_reduce32 input");
     let x = partial_reduce32(a); // puts us within better than -Q to +Q
@@ -79,11 +74,11 @@ pub(crate) const fn full_reduce32(a: i32) -> i32 {
     res
 }
 
-
 // Note: this is only used on 'fixed' security parameters (not secret values), so as not to impact CT
 
-pub(crate) const fn bit_length(x: i32) -> usize { x.ilog2() as usize + 1 }
-
+pub(crate) const fn bit_length(x: i32) -> usize {
+    x.ilog2() as usize + 1
+}
 
 
 
@@ -99,10 +94,10 @@ pub(crate) fn center_mod(m: i32) -> i32 {
 }
 
 
-
 #[must_use]
 pub(crate) fn mat_vec_mul<const K: usize, const L: usize>(
-    a_hat: &[[T; L]; K], u_hat: &[T; L],
+    a_hat: &[[T; L]; K],
+    u_hat: &[T; L],
 ) -> [T; K] {
     let mut w_hat = [T0; K];
     let u_hat_mont = to_mont(u_hat);
@@ -119,21 +114,21 @@ pub(crate) fn mat_vec_mul<const K: usize, const L: usize>(
 
 
 pub(crate) fn mat_vec_mul_into<const K: usize, const L: usize>(
-    a_hat: &[[T; L]; K], u_hat: &[T; L], w_hat: &mut [T; K],
+    a_hat: &[[T; L]; K],
+    u_hat: &[T; L],
+    w_hat: &mut [T; K],
 ) {
     let u_hat_mont = to_mont(u_hat);
     for (out, row) in w_hat.iter_mut().zip(a_hat) {
         *out = T0;
         for (column, polynomial) in row.iter().enumerate() {
             out.0.iter_mut().enumerate().for_each(|(n, coefficient)| {
-                *coefficient += mont_reduce(
-                    i64::from(polynomial.0[n]) * i64::from(u_hat_mont[column].0[n]),
-                );
+                *coefficient +=
+                    mont_reduce(i64::from(polynomial.0[n]) * i64::from(u_hat_mont[column].0[n]));
             });
         }
     }
 }
-
 
 // Note Algorithm 44 has been dissolved into its place of use(s)
 
@@ -147,11 +142,12 @@ pub(crate) fn add_vector_ntt<const K: usize>(v_hat: &[R; K], w_hat: &[R; K]) -> 
     core::array::from_fn(|k| R(core::array::from_fn(|n| v_hat[k].0[n] + w_hat[k].0[n])))
 }
 
-
 #[allow(clippy::cast_possible_truncation)] // as i32
 pub(crate) fn to_mont<const L: usize>(vec_a: &[T; L]) -> [T; L] {
     core::array::from_fn(|l| {
-        T(core::array::from_fn(|n| partial_reduce64(i64::from(vec_a[l].0[n]) << 32)))
+        T(core::array::from_fn(|n| {
+            partial_reduce64(i64::from(vec_a[l].0[n]) << 32)
+        }))
     })
 }
 
@@ -164,7 +160,6 @@ pub(crate) fn to_mont_in_place<const L: usize>(vec_a: &mut [T; L]) {
     }
 }
 
-
 pub(crate) fn infinity_norm<const ROW: usize>(w: &[R; ROW]) -> i32 {
     w.iter()
         .flat_map(|row| row.0)
@@ -175,7 +170,6 @@ pub(crate) fn infinity_norm<const ROW: usize>(w: &[R; ROW]) -> i32 {
         .max()
         .expect("infinity norm fails")
 }
-
 
 
 
@@ -194,7 +188,6 @@ pub(crate) const fn mont_reduce(a: i64) -> i32 {
     res as i32
 }
 
-
 // ----- The following function only runs at compile time (thus, not CT etc) -----
 
 #[allow(clippy::cast_possible_truncation)]
@@ -210,37 +203,4 @@ const fn gen_zeta_table_mont() -> [i32; 256] {
     result
 }
 
-
 pub(crate) static ZETA_TABLE_MONT: [i32; 256] = gen_zeta_table_mont();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

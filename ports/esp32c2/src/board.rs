@@ -1,0 +1,12 @@
+
+pub const FLASH_PAGE_SIZE: usize = 4096;
+pub const FLASH_STORAGE_PAGES: usize = 2;
+pub const FLASH_STORAGE_SIZE: u32 = 8192;
+pub const FLASH_MANAGED_BASE: u32 = 0x001f_9000;
+pub const FLASH_MANAGED_SIZE: u32 = 8192;
+pub const FLASH_BOND_STORAGE_SIZE: u32 = 4096;
+pub const FLASH_PARTITION_LABEL: &str = "manekey";
+pub const FLASH_PIN_STORAGE_REQUIRE_PARTITION: bool = true;
+pub const FLASH_PARTITION_PROBE_ENABLED: bool = true;
+pub const FLASH_FALLBACK_BOND_STORAGE_BASE: u32 = 0x001f_d000;
+pub const FLASH_FALLBACK_STORAGE_BASE: u32 = 0x001f_e000;

@@ -1,3 +1,4 @@
+
 use super::flash_layout::MANAGED_KEYS;
 use super::storage::SharedRpFlash;
 use manekey::ctaphid::storage::{
@@ -6,12 +7,12 @@ use manekey::ctaphid::storage::{
 };
 
 const _: () = assert!(FLASH_SECTOR_SIZE == MANAGED_KEYS.page_size());
-#[cfg(feature = "chip-rp235xa")]
+#[cfg(all(feature = "chip-rp235xa", not(feature = "rp2350-zero-2m-composite")))]
 const _: () = assert!(
     0x1000_0000 + MANAGED_KEYS.base()
         == manekey::security::layout::SECURE_MANAGED_KEYS_START as usize
 );
-#[cfg(feature = "chip-rp235xa")]
+#[cfg(all(feature = "chip-rp235xa", not(feature = "rp2350-zero-2m-composite")))]
 const _: () = assert!(
     0x1000_0000 + MANAGED_KEYS.base() + MANAGED_KEYS.len()
         == manekey::security::layout::SECURE_BLE_BOND_START as usize

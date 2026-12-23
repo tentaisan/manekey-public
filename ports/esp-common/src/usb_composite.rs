@@ -15,7 +15,7 @@ use manekey::transport::usb::embassy::run_ccid_ingress_loop as run_ccid_loop;
 use manekey::transport::usb::embassy::run_hid_ingress_loop as run_hid_loop;
 #[cfg(feature = "usb-ccid-experimental")]
 use manekey::{
-    frontend::ccid::CCID_RESPONSE_MAX,
+    frontend::{ccid::CcidApduHandler, ingress::IngressArbiter},
     transport::usb::embassy::{CcidUsbClass, CcidUsbState},
 };
 use static_cell::StaticCell;
@@ -27,12 +27,21 @@ static CCID_STATE: StaticCell<CcidUsbState<'static>> = StaticCell::new();
 
 /// Initialize once per boot; StaticCell reuse may panic. Caller supplies authorized USB identity.
 /// Cooperative HID/optional CCID share the arbiter, not hardware isolation.
-pub async fn run_esp_usb_ingress<T: TrustedBackend + 'static>(
+pub async fn run_esp_usb_ingress<
+    T: TrustedBackend + 'static,
+    #[cfg(feature = "usb-ccid-experimental")] H: CcidApduHandler<IngressArbiter<T>> + 'static,
+    #[cfg(feature = "usb-ccid-experimental")] const REQUEST: usize,
+    #[cfg(feature = "usb-ccid-experimental")] const RESPONSE: usize,
+>(
     driver: Driver<'static>,
     app: &mut UsbIngressFrontend<T>,
     identity: &CtaphidUsbDeviceInfo,
     #[allow(unused_variables)] with_ccid: bool,
-    #[cfg(feature = "usb-ccid-experimental")] buffers: &'static mut CcidIoBuffers,
+    #[cfg(feature = "usb-ccid-experimental")] buffers: &'static mut CcidIoBuffers<
+        H,
+        REQUEST,
+        RESPONSE,
+    >,
 ) -> ! {
     let mut config = embassy_usb::Config::new(identity.vendor_id, identity.product_id);
     config.manufacturer = Some(identity.manufacturer);
@@ -65,11 +74,14 @@ pub async fn run_esp_usb_ingress<T: TrustedBackend + 'static>(
     );
     #[cfg(feature = "usb-ccid-experimental")]
     if with_ccid {
+        let capacity = REQUEST.min(RESPONSE);
+        assert!(capacity >= REPORT_SIZE);
+        let capacity = u32::try_from(capacity).expect("CCID message capacity exceeds u32");
         let ccid = CcidUsbClass::new(
             &mut builder,
             CCID_STATE.init(CcidUsbState::new()),
             REPORT_SIZE as u16,
-            CCID_RESPONSE_MAX as u32,
+            capacity,
         );
         let mut usb = builder.build();
         let arbiter = app.arbiter();
